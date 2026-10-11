@@ -24,6 +24,8 @@ def _game_item(
         "prediction_date": dt.date(2026, 2, 16),
         "status": "4" if consensus_correct is not None else "1",
         "period": "3" if consensus_correct is not None else "1",
+        "resolution_state": "final" if consensus_correct is not None else "live",
+        "is_final": consensus_correct is not None,
         "venue": "Test Arena",
         "scheduled_time_utc": scheduled_time,
         "final_score": {"home": 2, "away": 1},

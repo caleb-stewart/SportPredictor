@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from db.models import ChlGame, ChlPredictionRecord, ChlTeam
 from services.data_backend import CHL_LEAGUES, DataBackendError, require_supported_league_code
+from services.game_resolution import is_game_final, resolution_state
 from services.league_time import league_today as _shared_league_today
 from services.predictor import get_model_status
 
@@ -198,7 +199,7 @@ def _scheduled_time_value(item: dict[str, Any]) -> dt.datetime:
 
 
 def _is_resolved(item: dict[str, Any]) -> bool:
-    return item.get("consensus_correct") is not None
+    return bool(item.get("is_final")) and item.get("consensus_correct") is not None
 
 
 def _is_upcoming(item: dict[str, Any], as_of_date: dt.date) -> bool:
@@ -329,6 +330,12 @@ def _query_consensus_prediction_rows(
                 ChlPredictionRecord.actual_winner_id,
             ).label("actual_winner_id"),
             func.coalesce(ChlPredictionRecord.ensemble_correct, ChlPredictionRecord.correct).label("correct"),
+            ChlGame.status.label("game_status"),
+            ChlGame.period.label("game_period"),
+            ChlGame.home_goal_count.label("home_score"),
+            ChlGame.away_goal_count.label("away_score"),
+            ChlGame.provider_final.label("provider_final"),
+            ChlGame.provider_pending_final.label("provider_pending_final"),
             row_rank.label("row_rank"),
         )
         .join(
@@ -366,10 +373,30 @@ def _query_consensus_prediction_rows(
         ranked_subquery.c.predicted_winner_id,
         ranked_subquery.c.actual_winner_id,
         ranked_subquery.c.correct,
+        ranked_subquery.c.game_status,
+        ranked_subquery.c.game_period,
+        ranked_subquery.c.home_score,
+        ranked_subquery.c.away_score,
+        ranked_subquery.c.provider_final,
+        ranked_subquery.c.provider_pending_final,
     ).where(ranked_subquery.c.row_rank == 1)
 
     rows = db.execute(consensus_stmt).mappings().all()
-    return [dict(row) for row in rows]
+    normalized_rows: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        if not is_game_final(
+            status=item.get("game_status"),
+            period=item.get("game_period"),
+            provider_final=item.get("provider_final"),
+            provider_pending_final=item.get("provider_pending_final"),
+            home_score=item.get("home_score"),
+            away_score=item.get("away_score"),
+        ):
+            item["actual_winner_id"] = None
+            item["correct"] = None
+        normalized_rows.append(item)
+    return normalized_rows
 
 
 def _build_team_performance_items(
@@ -620,6 +647,17 @@ def _aggregate_predicted_games(
                 "prediction_date": record.prediction_date.date() if record.prediction_date else None,
                 "status": game.status if game else None,
                 "period": game.period if game else None,
+                "provider_final": getattr(game, "provider_final", None) if game else None,
+                "provider_pending_final": getattr(game, "provider_pending_final", None) if game else None,
+                "resolution_state": resolution_state(
+                    status=game.status if game else None,
+                    period=game.period if game else None,
+                    provider_final=getattr(game, "provider_final", None) if game else None,
+                    provider_pending_final=getattr(game, "provider_pending_final", None) if game else None,
+                    home_score=home_score,
+                    away_score=away_score,
+                ),
+                "is_final": False,
                 "venue": game.venue if game else None,
                 "scheduled_time_utc": game.scheduled_time_utc if game else None,
                 "final_score": {"home": home_score, "away": away_score},
@@ -644,6 +682,7 @@ def _aggregate_predicted_games(
             }
             aggregated[key] = item
 
+        item_is_final = item["resolution_state"] == "final"
         item["predictions_by_k"].append(
             {
                 "k_value": int(record.k_value),
@@ -652,19 +691,19 @@ def _aggregate_predicted_games(
                 "predicted_winner_db_team_id": int(predicted_team.id) if predicted_team else None,
                 "predicted_winner_provider_team_id": int(predicted_team.hockeytech_id) if predicted_team else None,
                 "predicted_winner_name": predicted_team.name if predicted_team else None,
-                "actual_winner_db_team_id": int(actual_team.id) if actual_team else None,
-                "actual_winner_provider_team_id": int(actual_team.hockeytech_id) if actual_team else None,
-                "actual_winner_name": actual_team.name if actual_team else None,
-                "correct": record.correct,
+                "actual_winner_db_team_id": int(actual_team.id) if actual_team and item_is_final else None,
+                "actual_winner_provider_team_id": int(actual_team.hockeytech_id) if actual_team and item_is_final else None,
+                "actual_winner_name": actual_team.name if actual_team and item_is_final else None,
+                "correct": record.correct if item_is_final else None,
                 "ensemble_home_team_probability": canonical["home_team_probability"],
                 "ensemble_away_team_probability": canonical["away_team_probability"],
                 "ensemble_predicted_winner_db_team_id": canonical["predicted_winner_db_team_id"],
                 "ensemble_predicted_winner_provider_team_id": canonical["predicted_winner_provider_team_id"],
                 "ensemble_predicted_winner_name": canonical["predicted_winner_name"],
-                "ensemble_actual_winner_db_team_id": canonical["actual_winner_db_team_id"],
-                "ensemble_actual_winner_provider_team_id": canonical["actual_winner_provider_team_id"],
-                "ensemble_actual_winner_name": canonical["actual_winner_name"],
-                "ensemble_correct": canonical["correct"],
+                "ensemble_actual_winner_db_team_id": canonical["actual_winner_db_team_id"] if item_is_final else None,
+                "ensemble_actual_winner_provider_team_id": canonical["actual_winner_provider_team_id"] if item_is_final else None,
+                "ensemble_actual_winner_name": canonical["actual_winner_name"] if item_is_final else None,
+                "ensemble_correct": canonical["correct"] if item_is_final else None,
                 "model_version": record.model_version,
                 "model_family": record.model_family,
                 "raw_model_outputs": record.raw_model_outputs,
@@ -672,7 +711,7 @@ def _aggregate_predicted_games(
         )
         item["predictions_count"] += 1
 
-        if record.correct is not None:
+        if item_is_final and record.correct is not None:
             item["resolved_predictions_count"] += 1
             if record.correct:
                 item["correct_predictions_count"] += 1
@@ -686,6 +725,7 @@ def _aggregate_predicted_games(
     for item in items:
         item["predictions_by_k"].sort(key=lambda row: row["k_value"])
         consensus = _choose_consensus_prediction(item["predictions_by_k"])
+        item["is_final"] = item["resolution_state"] == "final"
         if consensus:
             item["consensus_k_value"] = consensus["k_value"]
             item["consensus_predicted_winner_db_team_id"] = consensus["ensemble_predicted_winner_db_team_id"]
@@ -693,10 +733,14 @@ def _aggregate_predicted_games(
             item["consensus_predicted_winner_name"] = consensus["ensemble_predicted_winner_name"]
             item["consensus_home_probability"] = consensus["ensemble_home_team_probability"]
             item["consensus_away_probability"] = consensus["ensemble_away_team_probability"]
-            item["consensus_correct"] = consensus["ensemble_correct"]
+            item["consensus_correct"] = consensus["ensemble_correct"] if item["is_final"] else None
+            if not item["is_final"]:
+                item["consensus_actual_winner_db_team_id"] = None
+                item["consensus_actual_winner_provider_team_id"] = None
+                item["consensus_actual_winner_name"] = None
 
-        item["resolved_games_count"] = 1 if item["consensus_correct"] is not None else 0
-        item["correct_games_count"] = 1 if item["consensus_correct"] is True else 0
+        item["resolved_games_count"] = 1 if item["is_final"] and item["consensus_correct"] is not None else 0
+        item["correct_games_count"] = 1 if item["is_final"] and item["consensus_correct"] is True else 0
         item["resolved_count"] = item["resolved_games_count"]
         item["correct_count"] = item["correct_games_count"]
 
@@ -974,6 +1018,22 @@ def _consensus_results_base_stmt(
     game_date_from: dt.date | None,
     game_date_to: dt.date | None,
 ):
+    status_token = func.lower(func.trim(func.coalesce(ChlGame.status, "")))
+    period_token = func.lower(func.trim(func.coalesce(ChlGame.period, "")))
+    final_status_condition = or_(
+        status_token.in_(["4", "5", "6", "final", "final/ot", "final/so", "completed", "game over"]),
+        status_token.like("final%"),
+        status_token.like("%completed%"),
+        period_token.in_(["4", "5", "6", "final", "final/ot", "final/so"]),
+        period_token.like("final%"),
+    )
+    final_game_condition = and_(
+        or_(
+            ChlGame.provider_final.is_(True),
+            and_(ChlGame.provider_final.is_(None), final_status_condition),
+        ),
+        or_(ChlGame.provider_pending_final.is_(None), ChlGame.provider_pending_final.is_(False)),
+    )
     stmt = (
         select(ChlPredictionRecord.game_id, ChlGame.game_date)
         .join(
@@ -986,6 +1046,7 @@ def _consensus_results_base_stmt(
         .where(ChlPredictionRecord.league_id == league_id)
         .where(ChlPredictionRecord.k_value == 15)
         .where(func.coalesce(ChlPredictionRecord.ensemble_correct, ChlPredictionRecord.correct).is_not(None))
+        .where(final_game_condition)
         .where(ChlGame.game_date.is_not(None))
     )
 
@@ -1217,7 +1278,7 @@ def list_prediction_results_by_day(
             games_by_day.get(game_date, []),
             key=lambda row: (_scheduled_time_value(row), int(row["game_id"])),
         )
-        resolved_games = [game for game in day_games if game.get("consensus_correct") is not None]
+        resolved_games = [game for game in day_games if _is_resolved(game)]
         resolved_games_count = len(resolved_games)
         correct_games_count = sum(1 for game in resolved_games if game.get("consensus_correct") is True)
         resolved_predictions_count = sum(int(game.get("resolved_predictions_count") or 0) for game in day_games)
@@ -1236,6 +1297,9 @@ def list_prediction_results_by_day(
                 "correct_games_count": correct_games_count,
                 "resolved_predictions_count": resolved_predictions_count,
                 "correct_predictions_count": correct_predictions_count,
+                "live_games_count": sum(1 for game in day_games if game.get("resolution_state") == "live"),
+                "awaiting_final_games_count": sum(1 for game in day_games if game.get("resolution_state") == "awaiting_final"),
+                "scheduled_games_count": sum(1 for game in day_games if game.get("resolution_state") == "scheduled"),
                 # Backward-compatible aliases.
                 "resolved_count": resolved_games_count,
                 "correct_count": correct_games_count,
@@ -1297,7 +1361,7 @@ def list_recent_result_days(
     day_rows: list[dict[str, Any]] = []
     for game_date in sorted(grouped.keys(), reverse=True)[:days]:
         games = sorted(grouped[game_date], key=lambda row: (_scheduled_time_value(row), int(row["game_id"])))
-        resolved_games = [game for game in games if game.get("consensus_correct") is not None]
+        resolved_games = [game for game in games if _is_resolved(game)]
         resolved_games_count = len(resolved_games)
         correct_games_count = sum(1 for game in resolved_games if game.get("consensus_correct") is True)
         resolved_predictions_count = sum(int(game.get("resolved_predictions_count") or 0) for game in games)
@@ -1315,6 +1379,9 @@ def list_recent_result_days(
                 "correct_games_count": correct_games_count,
                 "resolved_predictions_count": resolved_predictions_count,
                 "correct_predictions_count": correct_predictions_count,
+                "live_games_count": sum(1 for game in games if game.get("resolution_state") == "live"),
+                "awaiting_final_games_count": sum(1 for game in games if game.get("resolution_state") == "awaiting_final"),
+                "scheduled_games_count": sum(1 for game in games if game.get("resolution_state") == "scheduled"),
                 # Backward-compatible aliases.
                 "resolved_count": resolved_games_count,
                 "correct_count": correct_games_count,
@@ -1336,6 +1403,9 @@ def _build_daily_summary(prediction_date: dt.date, games: list[dict[str, Any]]) 
     correct_games_count = sum(int(game.get("correct_games_count") or 0) for game in games)
     resolved_predictions_count = sum(int(game.get("resolved_predictions_count") or 0) for game in games)
     correct_predictions_count = sum(int(game.get("correct_predictions_count") or 0) for game in games)
+    live_games_count = sum(1 for game in games if game.get("resolution_state") == "live")
+    awaiting_final_games_count = sum(1 for game in games if game.get("resolution_state") == "awaiting_final")
+    scheduled_games_count = sum(1 for game in games if game.get("resolution_state") == "scheduled")
 
     accuracy_pct = None
     if resolved_games_count > 0:
@@ -1349,6 +1419,9 @@ def _build_daily_summary(prediction_date: dt.date, games: list[dict[str, Any]]) 
         "correct_games_count": correct_games_count,
         "resolved_predictions_count": resolved_predictions_count,
         "correct_predictions_count": correct_predictions_count,
+        "live_games_count": live_games_count,
+        "awaiting_final_games_count": awaiting_final_games_count,
+        "scheduled_games_count": scheduled_games_count,
         # Backward-compatible aliases.
         "resolved_count": resolved_games_count,
         "correct_count": correct_games_count,
@@ -1478,6 +1551,15 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
         raise GameNotFoundError(f"Game not found: {game_id}")
 
     game, home_team, away_team = game_row
+    game_resolution_state = resolution_state(
+        status=game.status,
+        period=game.period,
+        provider_final=getattr(game, "provider_final", None),
+        provider_pending_final=getattr(game, "provider_pending_final", None),
+        home_score=game.home_goal_count,
+        away_score=game.away_goal_count,
+    )
+    game_is_final = game_resolution_state == "final"
 
     predicted_team = aliased(ChlTeam)
     actual_team = aliased(ChlTeam)
@@ -1515,19 +1597,19 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
                 "predicted_winner_db_team_id": int(predicted.id) if predicted else None,
                 "predicted_winner_provider_team_id": int(predicted.hockeytech_id) if predicted else None,
                 "predicted_winner_name": predicted.name if predicted else None,
-                "actual_winner_db_team_id": int(actual.id) if actual else None,
-                "actual_winner_provider_team_id": int(actual.hockeytech_id) if actual else None,
-                "actual_winner_name": actual.name if actual else None,
-                "correct": record.correct,
+                "actual_winner_db_team_id": int(actual.id) if actual and game_is_final else None,
+                "actual_winner_provider_team_id": int(actual.hockeytech_id) if actual and game_is_final else None,
+                "actual_winner_name": actual.name if actual and game_is_final else None,
+                "correct": record.correct if game_is_final else None,
                 "ensemble_home_team_probability": canonical["home_team_probability"],
                 "ensemble_away_team_probability": canonical["away_team_probability"],
                 "ensemble_predicted_winner_db_team_id": canonical["predicted_winner_db_team_id"],
                 "ensemble_predicted_winner_provider_team_id": canonical["predicted_winner_provider_team_id"],
                 "ensemble_predicted_winner_name": canonical["predicted_winner_name"],
-                "ensemble_actual_winner_db_team_id": canonical["actual_winner_db_team_id"],
-                "ensemble_actual_winner_provider_team_id": canonical["actual_winner_provider_team_id"],
-                "ensemble_actual_winner_name": canonical["actual_winner_name"],
-                "ensemble_correct": canonical["correct"],
+                "ensemble_actual_winner_db_team_id": canonical["actual_winner_db_team_id"] if game_is_final else None,
+                "ensemble_actual_winner_provider_team_id": canonical["actual_winner_provider_team_id"] if game_is_final else None,
+                "ensemble_actual_winner_name": canonical["actual_winner_name"] if game_is_final else None,
+                "ensemble_correct": canonical["correct"] if game_is_final else None,
                 "model_version": record.model_version,
                 "model_family": record.model_family,
                 "raw_model_outputs": record.raw_model_outputs,
@@ -1535,16 +1617,20 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
         )
 
     consensus = _choose_consensus_prediction(predictions_by_k)
-    resolved_predictions_count = sum(1 for row in predictions_by_k if row.get("correct") is not None)
+    resolved_predictions_count = sum(1 for row in predictions_by_k if game_is_final and row.get("correct") is not None)
     correct_predictions_count = sum(1 for row in predictions_by_k if row.get("correct") is True)
-    resolved_games_count = 1 if consensus and consensus.get("ensemble_correct") is not None else 0
-    correct_games_count = 1 if consensus and consensus.get("ensemble_correct") is True else 0
+    resolved_games_count = 1 if game_is_final and consensus and consensus.get("ensemble_correct") is not None else 0
+    correct_games_count = 1 if game_is_final and consensus and consensus.get("ensemble_correct") is True else 0
 
     return {
         "league_code": normalized_league,
         "game_id": int(game.game_id),
         "game_date": game.game_date,
         "status": game.status,
+        "provider_final": getattr(game, "provider_final", None),
+        "provider_pending_final": getattr(game, "provider_pending_final", None),
+        "resolution_state": game_resolution_state,
+        "is_final": game_is_final,
         "venue": game.venue,
         "scheduled_time_utc": game.scheduled_time_utc,
         "period": game.period,

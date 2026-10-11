@@ -33,6 +33,7 @@ def test_build_schedule_game_upsert_values_handles_modulekit_schedule_shape():
     assert values["away_team_id"] == 207
     assert values["game_date"] == dt.date(2025, 9, 19)
     assert values["status"] == "Final"
+    assert values["provider_final"] is True
     assert values["home_goal_count"] == 4
     assert values["away_goal_count"] == 6
     assert values["game_number"] == 123
@@ -138,3 +139,32 @@ def test_build_clock_game_upsert_values_clears_nonfinal_placeholder_stats():
     assert values["fow"] is None
     assert values["home_shots_on_goal_total"] is None
     assert values["away_shots_on_goal_total"] is None
+
+
+def test_build_clock_game_upsert_values_never_infers_final_from_live_score():
+    now = dt.datetime(2026, 2, 21, tzinfo=dt.UTC)
+    game_data = {
+        "id": "1023002",
+        "season_id": "83",
+        "GameDateISO8601": "2026-03-22T19:00:00-05:00",
+        "home_team": "1",
+        "visiting_team": "6",
+    }
+    clock = {
+        "status": "2",
+        "progress": "4:00 remaining in 2nd",
+        "home_team": {"team_id": "1", "name": "Hamilton Bulldogs"},
+        "visiting_team": {"team_id": "6", "name": "Peterborough Petes"},
+        "home_goal_count": "3",
+        "visiting_goal_count": "1",
+        "period": "2",
+        "scoring": {"home": {"1": "3"}, "visiting": {"1": "1"}},
+        "shots_on_goal": {"home": {"1": 12}, "visiting": {"1": 10}},
+        "power_play": {"total": {"home": "1", "visiting": "1"}, "goals": {"home": "0", "visiting": "0"}},
+    }
+
+    values, _ = build_clock_game_upsert_values(game_data=game_data, clock=clock, now=now)
+
+    assert values["home_goal_count"] == 3
+    assert values["away_goal_count"] == 1
+    assert values["provider_final"] is None

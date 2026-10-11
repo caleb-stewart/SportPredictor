@@ -105,6 +105,13 @@ class PredictedGameResponse(BaseModel):
     consensus_correct: Optional[bool]
     resolved_count: int
     correct_count: int
+    live_games_count: int = 0
+    awaiting_final_games_count: int = 0
+    scheduled_games_count: int = 0
+    provider_final: Optional[bool] = None
+    provider_pending_final: Optional[bool] = None
+    resolution_state: str = "unknown"
+    is_final: bool = False
 
 
 class DailyReportSummaryResponse(BaseModel):
@@ -114,6 +121,9 @@ class DailyReportSummaryResponse(BaseModel):
     resolved_count: int
     correct_count: int
     accuracy_pct: Optional[float]
+    live_games_count: int = 0
+    awaiting_final_games_count: int = 0
+    scheduled_games_count: int = 0
 
 
 class DailyReportDetailResponse(BaseModel):
@@ -158,6 +168,9 @@ class RecentResultDayResponse(BaseModel):
     correct_count: int
     accuracy_pct: Optional[float]
     games: list[PredictedGameResponse]
+    live_games_count: int = 0
+    awaiting_final_games_count: int = 0
+    scheduled_games_count: int = 0
 
 
 class RecentResultDaysResponse(BaseModel):
@@ -201,6 +214,16 @@ class LeagueGameDetailResponse(BaseModel):
     consensus_home_probability: Optional[float] = None
     consensus_away_probability: Optional[float] = None
     consensus_correct: Optional[bool]
+    resolved_games_count: int = 0
+    correct_games_count: int = 0
+    resolved_predictions_count: int = 0
+    correct_predictions_count: int = 0
+    resolved_count: int = 0
+    correct_count: int = 0
+    provider_final: Optional[bool] = None
+    provider_pending_final: Optional[bool] = None
+    resolution_state: str = "unknown"
+    is_final: bool = False
 
 
 class MaintenanceRunResponse(BaseModel):

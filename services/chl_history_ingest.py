@@ -167,6 +167,11 @@ def _merge_clock_with_gamesummary(clock: dict[str, Any], gamesummary: dict[str, 
     if merged.get("venue") in (None, "") and gamesummary.get("venue") not in (None, ""):
         merged["venue"] = str(gamesummary.get("venue"))
 
+    if meta.get("final") not in (None, ""):
+        merged["provider_final"] = meta.get("final")
+    if meta.get("pending_final") not in (None, ""):
+        merged["provider_pending_final"] = meta.get("pending_final")
+
     if merged.get("home_team") in (None, {}):
         home = gamesummary.get("home") or {}
         if home:
@@ -718,7 +723,10 @@ def run_chl_history_backfill(
                                 clock_payload = result.clock
                                 if clock_payload is None:
                                     raise ValueError("Empty clock payload")
-                                if not _clock_has_core_fields(clock_payload):
+                                clock_status = str(
+                                    clock_payload.get("progress") or clock_payload.get("status") or ""
+                                ).strip().lower()
+                                if not _clock_has_core_fields(clock_payload) or "end of game" in clock_status:
                                     try:
                                         gamesummary = client.get_gamesummary(result.game_id)
                                         clock_payload = _merge_clock_with_gamesummary(clock_payload, gamesummary)

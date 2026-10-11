@@ -72,6 +72,8 @@ class ChlGame(Base):
     game_date: Mapped[Optional[dt.date]] = mapped_column(Date)
     venue: Mapped[Optional[str]] = mapped_column(String)
     status: Mapped[Optional[str]] = mapped_column(String)
+    provider_final: Mapped[Optional[bool]] = mapped_column(Boolean)
+    provider_pending_final: Mapped[Optional[bool]] = mapped_column(Boolean)
     home_goal_count: Mapped[Optional[int]] = mapped_column(Integer)
     away_goal_count: Mapped[Optional[int]] = mapped_column(Integer)
     scoring_breakdown: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)

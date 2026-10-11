@@ -29,9 +29,10 @@ from services.feature_builder import (
 )
 from services.hockeytech_client import HockeyTechClient
 from services.predictor import get_model_status, predict_from_payload
+from services.game_resolution import coerce_provider_flag, is_game_final
 
 K_VALUES = [5, 10, 15]
-FINAL_STATUS_TOKENS = {"4", "final", "completed", "game over", "end"}
+FINAL_STATUS_TOKENS = {"4", "5", "6", "final", "completed", "game over"}
 
 
 @dataclass
@@ -101,6 +102,18 @@ def _status_is_final(value: Any) -> bool:
     if token in FINAL_STATUS_TOKENS:
         return True
     return "final" in token or "completed" in token
+
+
+def _provider_resolution_values(payload: dict[str, Any], status: Any) -> tuple[bool | None, bool | None]:
+    provider_final = coerce_provider_flag(
+        _first_present(payload, ["provider_final", "final", "Final", "is_final"])
+    )
+    provider_pending_final = coerce_provider_flag(
+        _first_present(payload, ["provider_pending_final", "pending_final", "PendingFinal", "is_pending_final"])
+    )
+    if provider_final is None and _status_is_final(status):
+        provider_final = True
+    return provider_final, provider_pending_final
 
 
 def _is_zero_like(value: Any) -> bool:
@@ -200,6 +213,8 @@ def build_schedule_game_upsert_values(
 
     home_team_name = _first_present(game_data, ["HomeLongName", "home_team_name", "home_team"])
     away_team_name = _first_present(game_data, ["VisitorLongName", "visiting_team_name", "visiting_team"])
+    status = _first_present(game_data, ["game_status", "GameStatusString", "progress", "status"])
+    provider_final, provider_pending_final = _provider_resolution_values(game_data, status)
 
     values = {
         "game_id": game_id,
@@ -207,7 +222,9 @@ def build_schedule_game_upsert_values(
         "season_name": str(season_name) if season_name is not None else None,
         "game_date": game_date,
         "venue": _first_present(game_data, ["venue_name", "venue", "location"]),
-        "status": _first_present(game_data, ["game_status", "GameStatusString", "progress", "status"]),
+        "status": status,
+        "provider_final": provider_final,
+        "provider_pending_final": provider_pending_final,
         "home_goal_count": _to_int(_first_present(game_data, ["home_goal_count", "HomeGoals"])),
         "away_goal_count": _to_int(_first_present(game_data, ["visiting_goal_count", "VisitorGoals", "away_goal_count"])),
         "game_number": _to_int(_first_present(game_data, ["game_number", "GameNumber"])),
@@ -264,6 +281,12 @@ def _clock_game_upsert_values(
 
     home_team = clock.get("home_team") or {}
     away_team = clock.get("visiting_team") or {}
+    status = _first_present(clock, ["progress", "status"]) or schedule_values["status"]
+    provider_final, provider_pending_final = _provider_resolution_values(clock, status)
+    if provider_final is None:
+        provider_final = schedule_values.get("provider_final")
+    if provider_pending_final is None:
+        provider_pending_final = schedule_values.get("provider_pending_final")
 
     values = {
         "game_id": schedule_values["game_id"],
@@ -276,7 +299,9 @@ def _clock_game_upsert_values(
         "game_date": _parse_iso_date(str(_first_present(clock, ["game_date_iso_8601"])))
         or schedule_values["game_date"],
         "venue": _first_present(clock, ["venue"]) or schedule_values["venue"],
-        "status": _first_present(clock, ["progress", "status"]) or schedule_values["status"],
+        "status": status,
+        "provider_final": provider_final,
+        "provider_pending_final": provider_pending_final,
         "home_team_id": _to_int(_first_present(home_team, ["team_id"])) or schedule_values["home_team_id"],
         "away_team_id": _to_int(_first_present(away_team, ["team_id"])) or schedule_values["away_team_id"],
         "home_team": _first_present(home_team, ["name"]) or schedule_values["home_team"],
@@ -431,6 +456,16 @@ def update_completed_games(
             continue
 
         clock = client.get_clock(int(game_id_raw))
+        clock_status = _first_present(clock, ["progress", "status"])
+        if clock_status and "end of game" in str(clock_status).strip().lower():
+            try:
+                gamesummary = client.get_gamesummary(int(game_id_raw))
+                if gamesummary:
+                    from services.chl_history_ingest import _merge_clock_with_gamesummary
+
+                    clock = _merge_clock_with_gamesummary(clock, gamesummary)
+            except Exception:
+                pass
         values, update_values = build_clock_game_upsert_values(game_data=game_data, clock=clock, now=now)
 
         for store, league_id in stores:
@@ -460,6 +495,48 @@ def _update_prediction_record_correctness(
         if dialect_name == "postgresql":
             home_team_alias = aliased(team_model)
             away_team_alias = aliased(team_model)
+
+            status_token = func.lower(func.trim(func.coalesce(game_model.status, "")))
+            period_token = func.lower(func.trim(func.coalesce(game_model.period, "")))
+            final_status_condition = or_(
+                status_token.in_(["4", "5", "6", "final", "final/ot", "final/so", "completed", "game over"]),
+                status_token.like("final%"),
+                status_token.like("%completed%"),
+                period_token.in_(["4", "5", "6", "final", "final/ot", "final/so"]),
+                period_token.like("final%"),
+            )
+            provider_final_condition = or_(
+                game_model.provider_final.is_(True),
+                and_(game_model.provider_final.is_(None), final_status_condition),
+            )
+            provider_not_pending_condition = or_(
+                game_model.provider_pending_final.is_(None),
+                game_model.provider_pending_final.is_(False),
+            )
+            final_game_condition = and_(provider_final_condition, provider_not_pending_condition)
+
+            non_final_game_ids = (
+                select(game_model.game_id)
+                .where(
+                    game_model.league_id == league_id,
+                    game_model.game_date == target_date,
+                    ~final_game_condition,
+                )
+                .subquery()
+            )
+            db.execute(
+                update(prediction_model)
+                .where(
+                    prediction_model.league_id == league_id,
+                    prediction_model.game_id.in_(select(non_final_game_ids.c.game_id)),
+                )
+                .values(
+                    actual_winner_id=None,
+                    correct=None,
+                    ensemble_actual_winner_id=None,
+                    ensemble_correct=None,
+                )
+            )
 
             actual_winner_expr = case(
                 (game_model.home_goal_count > game_model.away_goal_count, home_team_alias.id),
@@ -491,6 +568,7 @@ def _update_prediction_record_correctness(
                     game_model.game_date == target_date,
                     game_model.home_goal_count.is_not(None),
                     game_model.away_goal_count.is_not(None),
+                    final_game_condition,
                 )
                 .subquery()
             )
@@ -548,7 +626,32 @@ def _update_prediction_record_correctness(
             game_model,
             league_id,
         )
-        games = db.scalars(games_stmt).all()
+        all_games = db.scalars(games_stmt).all()
+        games = [
+            game
+            for game in all_games
+            if is_game_final(
+                status=game.status,
+                period=game.period,
+                provider_final=getattr(game, "provider_final", None),
+                provider_pending_final=getattr(game, "provider_pending_final", None),
+                home_score=game.home_goal_count,
+                away_score=game.away_goal_count,
+            )
+        ]
+        final_game_ids = {int(game.game_id) for game in games}
+        non_final_game_ids = [int(game.game_id) for game in all_games if int(game.game_id) not in final_game_ids]
+        if non_final_game_ids:
+            stale_records_stmt = apply_league_scope(
+                select(prediction_model).where(prediction_model.game_id.in_(non_final_game_ids)),
+                prediction_model,
+                league_id,
+            )
+            for record in db.scalars(stale_records_stmt).all():
+                record.actual_winner_id = None
+                record.correct = None
+                record.ensemble_actual_winner_id = None
+                record.ensemble_correct = None
         if not games:
             continue
 
@@ -813,7 +916,14 @@ def _persist_prediction_rows(
             ensemble_predicted_winner_db_id = None
 
         actual_winner_db_id = None
-        if game_write.home_goal_count is not None and game_write.away_goal_count is not None:
+        if is_game_final(
+            status=game_write.status,
+            period=game_write.period,
+            provider_final=getattr(game_write, "provider_final", None),
+            provider_pending_final=getattr(game_write, "provider_pending_final", None),
+            home_score=game_write.home_goal_count,
+            away_score=game_write.away_goal_count,
+        ):
             if game_write.home_goal_count > game_write.away_goal_count:
                 actual_winner_db_id = home_team_write.id
             elif game_write.home_goal_count < game_write.away_goal_count:
