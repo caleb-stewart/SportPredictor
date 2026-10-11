@@ -268,6 +268,10 @@ def _empty_team_performance_stats() -> dict[str, Any]:
         "actual_losses": 0,
         "predicted_wins": 0,
         "predicted_losses": 0,
+        "pending_predicted_wins": 0,
+        "pending_predicted_losses": 0,
+        "total_predicted_wins": 0,
+        "total_predicted_losses": 0,
         "win_delta": 0,
     }
 
@@ -278,9 +282,13 @@ def _finalize_team_performance_stats(stats: dict[str, Any]) -> dict[str, Any]:
     correct_predictions = int(stats["correct_predictions"])
     actual_wins = int(stats["actual_wins"])
     predicted_wins = int(stats["predicted_wins"])
+    pending_predicted_wins = int(stats["pending_predicted_wins"])
+    pending_predicted_losses = int(stats["pending_predicted_losses"])
 
     stats["pending_games"] = max(0, games_with_predictions - resolved_games)
     stats["accuracy_pct"] = round((correct_predictions / resolved_games) * 100.0, 2) if resolved_games > 0 else None
+    stats["total_predicted_wins"] = predicted_wins + pending_predicted_wins
+    stats["total_predicted_losses"] = int(stats["predicted_losses"]) + pending_predicted_losses
     stats["win_delta"] = predicted_wins - actual_wins
     return stats
 
@@ -390,6 +398,11 @@ def _build_team_performance_items(
             stats["games_with_predictions"] += 1
 
             if correct is None:
+                if predicted_winner_id is not None:
+                    if predicted_winner_id == team_id:
+                        stats["pending_predicted_wins"] += 1
+                    else:
+                        stats["pending_predicted_losses"] += 1
                 continue
 
             stats["resolved_games"] += 1

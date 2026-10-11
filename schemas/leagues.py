@@ -35,6 +35,10 @@ class TeamPerformanceStatsResponse(BaseModel):
     actual_losses: int
     predicted_wins: int
     predicted_losses: int
+    pending_predicted_wins: int
+    pending_predicted_losses: int
+    total_predicted_wins: int
+    total_predicted_losses: int
     win_delta: int
 
 

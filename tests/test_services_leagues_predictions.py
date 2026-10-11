@@ -416,6 +416,10 @@ def test_build_team_performance_items_computes_metrics():
     assert chiefs["actual_losses"] == 0
     assert chiefs["predicted_wins"] == 1
     assert chiefs["predicted_losses"] == 1
+    assert chiefs["pending_predicted_wins"] == 1
+    assert chiefs["pending_predicted_losses"] == 0
+    assert chiefs["total_predicted_wins"] == 2
+    assert chiefs["total_predicted_losses"] == 1
     assert chiefs["win_delta"] == -1
 
     assert wild["games_with_predictions"] == 3
@@ -427,6 +431,10 @@ def test_build_team_performance_items_computes_metrics():
     assert wild["actual_losses"] == 2
     assert wild["predicted_wins"] == 1
     assert wild["predicted_losses"] == 1
+    assert wild["pending_predicted_wins"] == 0
+    assert wild["pending_predicted_losses"] == 1
+    assert wild["total_predicted_wins"] == 1
+    assert wild["total_predicted_losses"] == 2
     assert wild["win_delta"] == 1
 
 
@@ -451,6 +459,10 @@ def test_build_team_performance_items_accuracy_is_null_when_no_resolved_games():
     stats = items[0]["stats"]
     assert stats["resolved_games"] == 0
     assert stats["pending_games"] == 1
+    assert stats["pending_predicted_wins"] == 1
+    assert stats["pending_predicted_losses"] == 0
+    assert stats["total_predicted_wins"] == 1
+    assert stats["total_predicted_losses"] == 0
     assert stats["accuracy_pct"] is None
 
 
