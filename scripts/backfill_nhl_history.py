@@ -14,7 +14,7 @@ from services.nhl_ingest import NhlIngestError, run_nhl_history_backfill
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Backfill NHL game data from the official GameCenter API and GS/FS reports."
+        description="Backfill NHL game data from the NHL GameCenter JSON with GS/FS reports as a fallback."
     )
     parser.add_argument("--date-from", required=True, type=dt.date.fromisoformat, help="First game date, YYYY-MM-DD")
     parser.add_argument("--date-to", required=True, type=dt.date.fromisoformat, help="Last game date, YYYY-MM-DD")
@@ -43,6 +43,8 @@ if __name__ == "__main__":
             rps_limit=args.rps_limit,
         )
         print(json.dumps(result, indent=2, default=str))
+        if any(result[key] for key in ("failed_games", "schedule_failures", "incomplete_stat_games")):
+            raise SystemExit(2)
     except NhlIngestError as exc:
         raise SystemExit(f"NHL history backfill failed: {exc}") from exc
     finally:

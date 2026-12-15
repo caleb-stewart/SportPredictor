@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import datetime as dt
+import random
+from email.utils import parsedate_to_datetime
 import threading
 import time
 from typing import Any
@@ -67,109 +69,93 @@ class NhlClient:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         self.close()
 
-    @staticmethod
-    def _preview(response: httpx.Response, max_len: int = 240) -> str:
-        return (response.text or "").strip().replace("\n", " ")[:max_len]
+    def _request(self, path: str) -> httpx.Response:
+        for attempt in range(3):
+            self._limiter.wait()
+            try:
+                response = self._client.get(path)
+                response.raise_for_status()
+                return response
+            except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+                retry_after = None
+                if isinstance(exc, httpx.HTTPStatusError):
+                    if exc.response.status_code not in {408, 429, 500, 502, 503, 504}:
+                        raise NhlClientError(f"NHL request failed for {path}: {exc}") from exc
+                    retry_after = exc.response.headers.get("Retry-After")
+                if attempt == 2:
+                    raise NhlClientError(f"NHL request failed after three attempts for {path}: {exc}") from exc
+                delay = 2 ** attempt + random.uniform(0, 0.5)
+                if retry_after:
+                    try:
+                        delay = max(delay, float(retry_after))
+                    except ValueError:
+                        try:
+                            retry_at = parsedate_to_datetime(retry_after)
+                        except (TypeError, ValueError):
+                            pass
+                        else:
+                            delay = max(delay, (retry_at - dt.datetime.now(retry_at.tzinfo)).total_seconds())
+                if delay > 60:
+                    raise NhlClientError(f"NHL rate limit requires waiting {delay:.0f}s for {path}") from exc
+                time.sleep(delay)
+        raise AssertionError("NHL request loop did not return or raise")
 
     def _request_json(self, path: str) -> dict[str, Any]:
-        last_error: Exception | None = None
-        for attempt in range(3):
-            try:
-                self._limiter.wait()
-                response = self._client.get(path)
-                if response.status_code == 429 or response.status_code >= 500:
-                    response.raise_for_status()
-                response.raise_for_status()
-                payload = response.json()
-                if not isinstance(payload, dict):
-                    raise NhlClientError(f"Expected an object from NHL API at {path}")
-                return payload
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                if attempt < 2:
-                    time.sleep(0.5 * (attempt + 1))
-        raise NhlClientError(f"NHL API request failed after retries path={path}: {last_error}") from last_error
+        try:
+            payload = self._request(path).json()
+        except ValueError as exc:
+            raise NhlClientError(f"Invalid NHL JSON at {path}") from exc
+        if not isinstance(payload, dict):
+            raise NhlClientError(f"Expected an object from NHL API at {path}")
+        return payload
 
     def _request_report(self, game_id: int | str, report_code: str) -> str:
-        url = nhl_report_url(game_id, report_code)
-        last_error: Exception | None = None
-        for attempt in range(3):
-            try:
-                self._limiter.wait()
-                response = self._client.get(url)
-                # Missing historical reports are expected in the NHL archive;
-                # retrying a permanent 404 only slows a large backfill.
-                if response.status_code == 404:
-                    raise NhlClientError(f"NHL report not found url={url}")
-                response.raise_for_status()
-                return response.text
-            except NhlClientError:
-                raise
-            except Exception as exc:  # noqa: BLE001
-                last_error = exc
-                if attempt < 2:
-                    time.sleep(0.5 * (attempt + 1))
-        raise NhlClientError(f"NHL report request failed after retries url={url}: {last_error}") from last_error
+        return self._request(nhl_report_url(game_id, report_code)).text
 
     @staticmethod
-    def _extract_games(payload: Any) -> list[dict[str, Any]]:
-        found: dict[str, dict[str, Any]] = {}
-
-        def visit(value: Any) -> None:
-            if isinstance(value, dict):
-                if value.get("id") is not None and isinstance(value.get("homeTeam"), dict) and isinstance(value.get("awayTeam"), dict):
-                    found[str(value["id"])] = value
-                for child in value.values():
-                    visit(child)
-            elif isinstance(value, list):
-                for child in value:
-                    visit(child)
-
-        visit(payload)
-        return list(found.values())
+    def _day_games(games: Any, date_text: str) -> list[dict[str, Any]]:
+        if not isinstance(games, list):
+            raise NhlClientError(f"NHL schedule contains no game list for {date_text}")
+        if any(not isinstance(game, dict) or not game.get("id") or
+               not isinstance(game.get("homeTeam"), dict) or not isinstance(game.get("awayTeam"), dict) or
+               game.get("gameDate", date_text) != date_text for game in games):
+            raise NhlClientError(f"NHL schedule contains a malformed game for {date_text}")
+        return [{**game, "gameDate": date_text} for game in games]
 
     def get_schedule_for_date(self, target_date: dt.date) -> list[dict[str, Any]]:
         target_date_text = target_date.isoformat()
         if target_date_text in self._schedule_cache:
             return self._schedule_cache[target_date_text]
 
-        payload = self._request_json(f"/v1/schedule/{target_date.isoformat()}")
-        # The schedule endpoint returns a seven-day gameWeek whose nested game
-        # objects omit gameDate. Normalize and cache the whole week so a long
-        # historical import does not issue one schedule request per day.
-        game_week = payload.get("gameWeek") if isinstance(payload, dict) else None
-        if isinstance(game_week, list):
-            for day in game_week:
-                if not isinstance(day, dict) or not day.get("date"):
-                    continue
-                day_date = str(day["date"])
-                day_games: list[dict[str, Any]] = []
-                for game in day.get("games") or []:
-                    if not isinstance(game, dict):
-                        continue
-                    normalized = dict(game)
-                    normalized.setdefault("gameDate", day_date)
-                    day_games.append(normalized)
-                self._schedule_cache[day_date] = day_games
+        try:
+            payload = self._request_json(f"/v1/schedule/{target_date_text}")
+            for day in payload.get("gameWeek") or []:
+                if isinstance(day, dict) and day.get("date"):
+                    day_date = str(day["date"])
+                    self._schedule_cache[day_date] = self._day_games(day.get("games"), day_date)
             if target_date_text in self._schedule_cache:
                 return self._schedule_cache[target_date_text]
+        except NhlClientError as exc:
+            # A rate-limit response applies to both endpoints on this host.
+            if isinstance(exc.__cause__, httpx.HTTPStatusError) and exc.__cause__.response.status_code in {403, 429}:
+                raise
 
-        games = [game for game in self._extract_games(payload) if game.get("gameDate") == target_date_text]
-        if games:
-            self._schedule_cache[target_date_text] = games
-            return games
-
-        # The score endpoint is a useful fallback when the schedule feed has
-        # changed shape or is temporarily missing a date's games.
-        score_payload = self._request_json(f"/v1/score/{target_date.isoformat()}")
-        # Never accept a missing date here: the score feed can include games
-        # from another season without a gameDate field.
-        games = [game for game in self._extract_games(score_payload) if game.get("gameDate") == target_date_text]
+        score = self._request_json(f"/v1/score/{target_date_text}")
+        if score.get("currentDate") != target_date_text:
+            raise NhlClientError(f"NHL score feed did not identify the requested date {target_date_text}")
+        games = self._day_games(score.get("games"), target_date_text)
         self._schedule_cache[target_date_text] = games
         return games
 
     def get_landing(self, game_id: int | str) -> dict[str, Any]:
         return self._request_json(f"/v1/gamecenter/{game_id}/landing")
+
+    def get_team_game_stats(self, game_id: int | str) -> list[dict[str, Any]]:
+        payload = self._request_json(f"/v1/gamecenter/{game_id}/right-rail")
+        stats = payload.get("teamGameStats")
+        if not isinstance(stats, list) or any(not isinstance(row, dict) for row in stats):
+            raise NhlClientError(f"Missing NHL team game stats for {game_id}")
+        return stats
 
     def get_boxscore(self, game_id: int | str) -> dict[str, Any]:
         return self._request_json(f"/v1/gamecenter/{game_id}/boxscore")

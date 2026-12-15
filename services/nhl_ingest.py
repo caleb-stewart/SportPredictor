@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import re
 import uuid
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from typing import Any
 
@@ -13,7 +14,7 @@ from sqlalchemy import delete, select, text
 
 from db.models import ChlGame, ChlIngestGameFailure, ChlIngestRun, ChlTeam
 from services.data_backend import ensure_chl_league, require_supported_league_code
-from services.nhl_client import NhlClient, nhl_report_url
+from services.nhl_client import NhlClient, NhlClientError
 
 
 class NhlIngestError(RuntimeError):
@@ -22,6 +23,8 @@ class NhlIngestError(RuntimeError):
 
 LOGGER = logging.getLogger(__name__)
 NHL_BACKFILL_ADVISORY_LOCK = 907241631
+FINAL_STATES = {"OFF", "FINAL"}
+INACTIVE_SCHEDULE_STATES = {"PPD", "CNCL", "CANCELLED", "POSTPONED", "TBD"}
 
 
 class _VisibleTextParser(HTMLParser):
@@ -104,82 +107,72 @@ def _team_payload(team: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _stat_pair(value: Any, separator: str = "/") -> tuple[int, int] | None:
+    match = re.fullmatch(rf"\s*(\d+)\s*{separator}\s*(\d+)\s*", str(value))
+    if match is None:
+        return None
+    won, total = (int(part) for part in match.groups())
+    return (won, total) if won <= total else None
+
+
+def _team_metrics(power_home, power_away, faceoff_home, faceoff_away) -> dict[str, Any]:
+    metrics: dict[str, Any] = {}
+    if power_home is not None and power_away is not None:
+        metrics["power_play"] = {
+            "goals": {"home": power_home[0], "visiting": power_away[0]},
+            "total": {"home": power_home[1], "visiting": power_away[1]},
+        }
+        metrics["power_play_percentages"] = {
+            "home": power_home[0] / power_home[1] if power_home[1] else 0.0,
+            "visiting": power_away[0] / power_away[1] if power_away[1] else 0.0,
+        }
+    if (faceoff_home and faceoff_away and faceoff_home[1] > 0
+            and faceoff_home[1] == faceoff_away[1] == faceoff_home[0] + faceoff_away[0]):
+        metrics["fow"] = {"home": faceoff_home[0], "visiting": faceoff_away[0]}
+        metrics["faceoff_percentages"] = {
+            "home": faceoff_home[0] / faceoff_home[1],
+            "visiting": faceoff_away[0] / faceoff_away[1],
+        }
+    return metrics
+
+
 def parse_nhl_report_metrics(game_summary_html: str | None, faceoff_summary_html: str | None) -> dict[str, Any]:
     game_summary = _visible_text(game_summary_html)
-    faceoff_summary = _visible_text(faceoff_summary_html)
-
-    # Official GS reports list the visitor first and the home team second.
-    power_play_matches = re.findall(
-        r"Power Plays\s*\(Goals-Opp\./PPTime\)\s*(\d+)\s*-\s*(\d+)",
+    power_plays = re.findall(
+        r"Power Plays\s*\(Goals-Opp\./PPTime\)\s*(\d+\s*-\s*\d+)",
         game_summary,
         flags=re.IGNORECASE,
     )
-    if len(power_play_matches) < 2:
-        # Older NHL GS reports use a compact totals table instead of the
-        # newer repeated "Power Plays (Goals-Opp./PPTime)" label. In that
-        # table the final two dash-pairs before the zone-time columns are the
-        # visitor/home power-play goals and opportunities.
-        legacy_power_play = re.findall(
-            r"\bT\s+(\d+)-(\d+)\s+(\d+)-(\d+)\s+T\s+\d+:\d+\s+\d+:\d+",
-            game_summary,
-            flags=re.IGNORECASE,
-        )
-        if legacy_power_play:
-            away_goals, away_opportunities, home_goals, home_opportunities = legacy_power_play[-1]
-            power_play_matches = [(away_goals, away_opportunities), (home_goals, home_opportunities)]
-    faceoff_pair = r"\d+\s*-\s*\d+\s*/\s*\d+\s*%"
-    faceoff_rows = re.findall(
-        rf"\bTOT\s+((?:{faceoff_pair}\s*){{4}})",
-        faceoff_summary,
-        flags=re.IGNORECASE,
+    if len(power_plays) < 2:
+        legacy = re.findall(r"\bT\s+(\d+-\d+)\s+(\d+-\d+)\s+T\s+\d+:\d+\s+\d+:\d+", game_summary)
+        power_plays = list(legacy[-1]) if legacy else []
+    # Each team also has a zone breakdown with a TOT row. Restrict extraction
+    # to the period totals section before the word Zone for each team.
+    sections = re.findall(r"\bPer\s+EV\s+PP\s+SH\s+TOT\b(.*?)\bZone\b", _visible_text(faceoff_summary_html), flags=re.IGNORECASE)
+    faceoffs = []
+    for section in sections[:2]:
+        totals = re.findall(r"(\d+\s*-\s*\d+)\s*/\s*\d+\s*%", section.partition("TOT")[2])
+        if totals:
+            faceoffs.append(_stat_pair(totals[-1], "-"))
+    metrics = _team_metrics(
+        _stat_pair(power_plays[1], "-") if len(power_plays) == 2 else None,
+        _stat_pair(power_plays[0], "-") if len(power_plays) == 2 else None,
+        faceoffs[1] if len(faceoffs) == 2 else None,
+        faceoffs[0] if len(faceoffs) == 2 else None,
     )
-    if len(faceoff_rows) >= 2:
-        # The official team summary has EV, PP, SH, TOT columns. The fourth
-        # pair is the overall team total; later zone/player tables also have
-        # TOT rows, so the first two matches are the visitor/home summaries.
-        faceoff_matches = [
-            tuple(re.search(r"(\d+)\s*-\s*(\d+)\s*/\s*(\d+)\s*%", row_pairs[-1]).groups())
-            for row_pairs in (re.findall(faceoff_pair, row) for row in faceoff_rows[:2])
-        ]
-    else:
-        faceoff_matches = re.findall(
-            r"\bTOT\s+(\d+)\s*-\s*(\d+)\s*/\s*(\d+)\s*%",
-            faceoff_summary,
-            flags=re.IGNORECASE,
-        )
+    return {**metrics, "complete": "power_play" in metrics and "fow" in metrics}
 
-    power_play: dict[str, dict[str, int]] | None = None
-    pp_percentages: dict[str, float] | None = None
-    if len(power_play_matches) >= 2:
-        away_goals, away_opportunities = (int(v) for v in power_play_matches[0])
-        home_goals, home_opportunities = (int(v) for v in power_play_matches[1])
-        power_play = {
-            "total": {"home": home_opportunities, "visiting": away_opportunities},
-            "goals": {"home": home_goals, "visiting": away_goals},
-        }
-        pp_percentages = {
-            "home": home_goals / home_opportunities if home_opportunities else 0.0,
-            "visiting": away_goals / away_opportunities if away_opportunities else 0.0,
-        }
 
-    fow: dict[str, int] | None = None
-    fow_percentages: dict[str, float] | None = None
-    if len(faceoff_matches) >= 2:
-        away_won, away_total, away_pct = (int(v) for v in faceoff_matches[0])
-        home_won, home_total, home_pct = (int(v) for v in faceoff_matches[1])
-        fow = {"home": home_won, "visiting": away_won}
-        fow_percentages = {
-            "home": home_won / home_total if home_total else home_pct / 100.0,
-            "visiting": away_won / away_total if away_total else away_pct / 100.0,
-        }
-
-    return {
-        "power_play": power_play,
-        "power_play_percentages": pp_percentages,
-        "fow": fow,
-        "faceoff_percentages": fow_percentages,
-        "complete": power_play is not None and fow is not None,
-    }
+def _structured_team_metrics(team_game_stats: list[dict[str, Any]]) -> dict[str, Any]:
+    by_category = {row.get("category"): row for row in team_game_stats}
+    power_plays = by_category.get("powerPlay", {})
+    faceoffs = by_category.get("faceoffWins", {})
+    return _team_metrics(
+        _stat_pair(power_plays.get("homeValue")),
+        _stat_pair(power_plays.get("awayValue")),
+        _stat_pair(faceoffs.get("homeValue")),
+        _stat_pair(faceoffs.get("awayValue")),
+    )
 
 
 def _season_name(season: Any, game_type: Any) -> str | None:
@@ -226,8 +219,14 @@ def _base_game_values(game: dict[str, Any], landing: dict[str, Any] | None = Non
     if home_id is None or away_id is None:
         raise NhlIngestError(f"NHL game is missing home/away team ids: {source!r}")
     game_type = _int(source.get("gameType") or game.get("gameType")) or 2
-    status_token = str(source.get("gameState") or source.get("gameScheduleState") or game.get("gameState") or "").upper()
-    status = {"OFF": "Final", "FUT": "Scheduled", "LIVE": "Live", "PRE": "Pre-game"}.get(status_token, status_token or "Scheduled")
+    state = str(source.get("gameState") or game.get("gameState") or "").upper()
+    schedule_state = str(source.get("gameScheduleState") or game.get("gameScheduleState") or "").upper()
+    if schedule_state in INACTIVE_SCHEDULE_STATES:
+        status = schedule_state
+    elif state in FINAL_STATES:
+        status = "Awaiting final"
+    else:
+        status = {"FUT": "Scheduled", "LIVE": "Live", "CRIT": "Live", "PRE": "Pre-game"}.get(state, state or "Scheduled")
     scheduled_time = _datetime(source.get("startTimeUTC") or game.get("startTimeUTC"))
 
     values: dict[str, Any] = {
@@ -237,6 +236,8 @@ def _base_game_values(game: dict[str, Any], landing: dict[str, Any] | None = Non
         "game_date": game_date,
         "venue": _text((source.get("venue") or game.get("venue") or {}).get("default")) if isinstance(source.get("venue") or game.get("venue"), dict) else _text(source.get("venue") or game.get("venue")),
         "status": status,
+        "provider_final": False,
+        "provider_pending_final": status == "Awaiting final",
         "home_team": _team_name(home),
         "away_team": _team_name(away),
         "home_team_id": home_id,
@@ -258,48 +259,58 @@ def normalize_nhl_schedule_game(game: dict[str, Any]) -> dict[str, Any]:
 def normalize_nhl_completed_game(
     landing: dict[str, Any],
     *,
+    team_game_stats: list[dict[str, Any]] | None = None,
     game_summary_html: str | None = None,
     faceoff_summary_html: str | None = None,
 ) -> dict[str, Any]:
     home_team, away_team, payload = _base_game_values(landing, landing)
     values = payload["values"]
-    metrics = parse_nhl_report_metrics(game_summary_html, faceoff_summary_html)
+    structured = _structured_team_metrics(team_game_stats or [])
+    metrics = {**parse_nhl_report_metrics(game_summary_html, faceoff_summary_html), **structured}
+    shots = next((row for row in team_game_stats or [] if row.get("category") == "sog"), {})
     home = landing.get("homeTeam") or {}
     away = landing.get("awayTeam") or {}
     home_score = _int(home.get("score"))
     away_score = _int(away.get("score"))
-    home_sog = _int(home.get("sog"))
-    away_sog = _int(away.get("sog"))
+    home_sog = _int(home.get("sog", shots.get("homeValue")))
+    away_sog = _int(away.get("sog", shots.get("awayValue")))
+    is_final = values["provider_pending_final"] and home_score is not None and away_score is not None and home_score != away_score
+    if not is_final:
+        raise NhlIngestError(f"NHL game {landing.get('id')} does not have a confirmed final score")
+    stats_complete = ("power_play" in metrics and "fow" in metrics
+                      and home_sog is not None and away_sog is not None)
     values.update(
         {
+            "status": "Final",
+            "provider_final": True,
+            "provider_pending_final": False,
             "home_goal_count": home_score,
             "away_goal_count": away_score,
             "scoring_breakdown": _scoring_breakdown(landing, _text(home.get("abbrev")), _text(away.get("abbrev"))),
-            "shots_on_goal": {"home": {"total": home_sog}, "visiting": {"total": away_sog}},
+            "shots_on_goal": ({"home": {"total": home_sog}, "visiting": {"total": away_sog}}
+                              if home_sog is not None and away_sog is not None else None),
             "period": _text((landing.get("periodDescriptor") or {}).get("number")),
-            "power_play": metrics["power_play"],
-            "fow": metrics["fow"],
-            "home_power_play_percentage": (metrics["power_play_percentages"] or {}).get("home"),
-            "away_power_play_percentage": (metrics["power_play_percentages"] or {}).get("visiting"),
-            "home_faceoff_win_percentage": (metrics["faceoff_percentages"] or {}).get("home"),
-            "away_faceoff_win_percentage": (metrics["faceoff_percentages"] or {}).get("visiting"),
+            "power_play": metrics.get("power_play"),
+            "fow": metrics.get("fow"),
+            "home_power_play_percentage": (metrics.get("power_play_percentages") or {}).get("home"),
+            "away_power_play_percentage": (metrics.get("power_play_percentages") or {}).get("visiting"),
+            "home_faceoff_win_percentage": (metrics.get("faceoff_percentages") or {}).get("home"),
+            "away_faceoff_win_percentage": (metrics.get("faceoff_percentages") or {}).get("visiting"),
             "home_shots_on_goal_total": home_sog,
             "away_shots_on_goal_total": away_sog,
             "scorebar_snapshot": {
                 **landing,
                 "_provider": "nhl",
-                "_reports": {
-                    "game_summary_url": nhl_report_url(landing["id"], "GS"),
-                    "faceoff_summary_url": nhl_report_url(landing["id"], "FS"),
-                    "game_summary_available": game_summary_html is not None,
-                    "faceoff_summary_available": faceoff_summary_html is not None,
-                    "complete": metrics["complete"],
+                "_team_stats": {
+                    "complete": stats_complete,
+                    "source": ("gamecenter" if "power_play" in structured and "fow" in structured else "reports"),
                 },
             },
         }
     )
-    payload["update_values"] = {key: value for key, value in values.items() if key != "game_id"}
-    return {"home_team": home_team, "away_team": away_team, **payload, "stats_complete": bool(metrics["complete"] and home_score is not None and away_score is not None and home_sog is not None and away_sog is not None)}
+    payload["update_values"] = {key: value for key, value in values.items() if key != "game_id" and value is not None}
+    return {"home_team": home_team, "away_team": away_team, **payload, "stats_complete": stats_complete}
+
 
 
 def _league_id(db: Session) -> int:
@@ -326,14 +337,16 @@ def _write_game(db: Session, league_id: int, payload: dict[str, Any]) -> None:
         .values(league_id=league_id, **payload["values"])
         .on_conflict_do_update(
             index_elements=["league_id", "game_id"],
-            set_={"league_id": league_id, **payload["update_values"]},
+            set_=payload["update_values"],
+            where=None if payload["values"]["provider_final"] else ChlGame.provider_final.is_not(True),
         )
     )
 
 
 def _write_normalized_game(db: Session, league_id: int, normalized: dict[str, Any]) -> None:
-    _write_team(db, league_id, normalized["home_team"])
-    _write_team(db, league_id, normalized["away_team"])
+    teams = (normalized["home_team"], normalized["away_team"])
+    for team in sorted(teams, key=lambda row: row["hockeytech_id"]):
+        _write_team(db, league_id, team)
     _write_game(db, league_id, normalized)
 
 
@@ -396,7 +409,7 @@ def _optional_report(client: NhlClient, game_id: int | str, report_code: str) ->
         if report_code == "GS":
             return client.get_game_summary_report(game_id)
         return client.get_faceoff_summary_report(game_id)
-    except Exception as exc:  # noqa: BLE001
+    except NhlClientError as exc:
         LOGGER.warning(
             "Optional NHL report unavailable game_id=%s report=%s error=%s",
             game_id,
@@ -406,52 +419,104 @@ def _optional_report(client: NhlClient, game_id: int | str, report_code: str) ->
         return None
 
 
-def _acquire_backfill_lock(db: Session) -> bool:
-    """Allow one historical NHL writer across CLI processes and app instances."""
-    return bool(db.scalar(text("SELECT pg_try_advisory_lock(:lock_id)"), {"lock_id": NHL_BACKFILL_ADVISORY_LOCK}))
+@contextmanager
+def nhl_writer_lock(db: Session):
+    # The connection that owns a session lock must stay checked out across commits.
+    with db.get_bind().connect() as connection:
+        params = {"lock_id": NHL_BACKFILL_ADVISORY_LOCK}
+        acquired = bool(connection.scalar(text("SELECT pg_try_advisory_lock(:lock_id)"), params))
+        connection.commit()
+        try:
+            yield acquired
+        finally:
+            if acquired:
+                connection.execute(text("SELECT pg_advisory_unlock(:lock_id)"), params)
+                connection.commit()
 
 
-def _release_backfill_lock(db: Session) -> None:
-    db.execute(text("SELECT pg_advisory_unlock(:lock_id)"), {"lock_id": NHL_BACKFILL_ADVISORY_LOCK})
+def _completed_payload(client: NhlClient, game_id: int, landing: dict[str, Any]) -> dict[str, Any]:
+    try:
+        stats = client.get_team_game_stats(game_id)
+    except NhlClientError as exc:
+        LOGGER.warning("NHL structured stats unavailable game_id=%s error=%s", game_id, exc)
+        stats = []
+    metrics = _structured_team_metrics(stats)
+    return normalize_nhl_completed_game(
+        landing,
+        team_game_stats=stats,
+        game_summary_html=None if "power_play" in metrics else _optional_report(client, game_id, "GS"),
+        faceoff_summary_html=None if "fow" in metrics else _optional_report(client, game_id, "FS"),
+    )
+
+
+def _is_final(game: dict[str, Any]) -> bool:
+    return (str(game.get("gameState") or "").upper() in FINAL_STATES
+            and str(game.get("gameScheduleState") or "").upper() not in INACTIVE_SCHEDULE_STATES)
+
+
+def _has_verified_stats(snapshot: dict[str, Any] | None) -> bool:
+    return bool((snapshot or {}).get("_team_stats", {}).get("complete"))
 
 
 def upsert_nhl_schedule(db: Session, target_date: dt.date, *, client: NhlClient | None = None) -> int:
-    require_supported_league_code("nhl")
-    client = client or NhlClient()
+    if client is None:
+        with NhlClient() as owned_client:
+            return upsert_nhl_schedule(db, target_date, client=owned_client)
+
+    games = client.get_schedule_for_date(target_date)
     league_id = _league_id(db)
-    written = 0
-    for game in client.get_schedule_for_date(target_date):
-        normalized = normalize_nhl_schedule_game(game)
-        _write_normalized_game(db, league_id, normalized)
-        written += 1
+    for game in sorted(games, key=lambda item: int(item["id"])):
+        _write_normalized_game(db, league_id, normalize_nhl_schedule_game(game))
     db.commit()
-    return written
+    return len(games)
 
 
 def update_nhl_completed_games(db: Session, target_date: dt.date, *, client: NhlClient | None = None) -> int:
-    require_supported_league_code("nhl")
-    client = client or NhlClient()
+    if client is None:
+        with NhlClient() as owned_client:
+            return update_nhl_completed_games(db, target_date, client=owned_client)
+
+    games = client.get_schedule_for_date(target_date)
     league_id = _league_id(db)
-    updated = 0
-    for game in client.get_schedule_for_date(target_date):
-        game_id = game.get("id")
-        if game_id is None:
-            continue
-        landing = client.get_landing(game_id)
-        if str(landing.get("gameState") or "").upper() not in {"OFF", "FINAL"}:
-            continue
-        normalized = normalize_nhl_completed_game(
-            landing,
-            game_summary_html=_optional_report(client, game_id, "GS"),
-            faceoff_summary_html=_optional_report(client, game_id, "FS"),
-        )
-        _write_normalized_game(db, league_id, normalized)
-        updated += 1
+    verified = set(db.scalars(select(ChlGame.game_id).where(
+        ChlGame.league_id == league_id,
+        ChlGame.game_date == target_date,
+        ChlGame.provider_final.is_(True),
+        ChlGame.scorebar_snapshot["_team_stats"]["complete"].as_boolean().is_(True),
+    )))
     db.commit()
+    updated = 0
+    for game in games:
+        game_id = int(game["id"])
+        if game_id in verified or not _is_final(game):
+            continue
+        try:
+            landing = client.get_landing(game_id)
+            normalized = _completed_payload(client, game_id, landing)
+        except (NhlClientError, NhlIngestError) as exc:
+            LOGGER.warning("NHL game remains pending game_id=%s error=%s", game_id, exc)
+            continue
+        _write_normalized_game(db, league_id, normalized)
+        db.commit()
+        if not normalized["stats_complete"]:
+            LOGGER.warning("NHL final game has incomplete stats game_id=%s", game_id)
+        updated += 1
     return updated
 
 
 def run_nhl_history_backfill(
+    db: Session,
+    **options: Any,
+) -> dict[str, Any]:
+    if options.get("dry_run"):
+        return _run_nhl_history_backfill(db, **options)
+    with nhl_writer_lock(db) as acquired:
+        if not acquired:
+            raise NhlIngestError("Another NHL writer is already running against this database")
+        return _run_nhl_history_backfill(db, **options)
+
+
+def _run_nhl_history_backfill(
     db: Session,
     *,
     date_from: dt.date,
@@ -468,11 +533,7 @@ def run_nhl_history_backfill(
     league_id = _league_id(db)
     run_id: uuid.UUID | None = None
     run_row: ChlIngestRun | None = None
-    lock_acquired = False
     if not dry_run:
-        lock_acquired = _acquire_backfill_lock(db)
-        if not lock_acquired:
-            raise NhlIngestError("Another NHL historical backfill is already writing to this database")
         if resume_run_id:
             try:
                 run_id = uuid.UUID(resume_run_id)
@@ -502,7 +563,17 @@ def run_nhl_history_backfill(
         run_row.error_text = None
         db.commit()
 
-    scheduled = hydrated = incomplete = failed = schedule_failures = 0
+    scheduled = hydrated = incomplete = failed = schedule_failures = already_verified = 0
+    existing_snapshots = dict(db.execute(select(ChlGame.game_id, ChlGame.scorebar_snapshot).where(
+        ChlGame.league_id == league_id,
+        ChlGame.game_date.between(date_from, date_to),
+        ChlGame.home_goal_count.is_not(None),
+        ChlGame.away_goal_count.is_not(None),
+    )).all())
+    if dry_run:
+        db.rollback()
+    else:
+        db.commit()
     seen_game_ids: set[str] = set()
     client = NhlClient(requests_per_second=rps_limit)
     try:
@@ -523,33 +594,42 @@ def run_nhl_history_backfill(
                 season_id = str(game.get("season") or "") or None
                 normalized_schedule: dict[str, Any] | None = None
                 try:
+                    game_type = _int(game.get("gameType")) or 2
+                    if (game_type == 1 and not include_preseason) or (game_type == 3 and not include_playoffs):
+                        continue
                     normalized_schedule = normalize_nhl_schedule_game(game)
-                    landing = client.get_landing(game_id)
-                    game_state = str(landing.get("gameState") or "").upper()
-                    game_type = _int(landing.get("gameType") or game.get("gameType")) or 2
-                    if game_state not in {"OFF", "FINAL"}:
+                    if not _is_final(game):
                         if not dry_run:
                             _write_normalized_game(db, league_id, normalized_schedule)
                             db.commit()
                         scheduled += 1
                         continue
-                    if game_type == 1 and not include_preseason:
+
+                    snapshot = existing_snapshots.get(int(game_id)) or {}
+                    if not dry_run and _has_verified_stats(snapshot):
+                        scheduled += 1
+                        already_verified += 1
                         continue
-                    if game_type == 3 and not include_playoffs:
-                        continue
-                    normalized = normalize_nhl_completed_game(
-                        landing,
-                        game_summary_html=_optional_report(client, game_id, "GS"),
-                        faceoff_summary_html=_optional_report(client, game_id, "FS"),
-                    )
+
+                    # Historical results already in PostgreSQL have a GameCenter
+                    # landing snapshot. Reuse it when repairing archived team stats.
+                    if _is_final(snapshot) and str(snapshot.get("gameDate")) == current.isoformat():
+                        landing = snapshot
+                    else:
+                        landing = client.get_landing(game_id)
+                    normalized = _completed_payload(client, int(game_id), landing)
                     if not normalized["stats_complete"]:
                         incomplete += 1
                     if not dry_run:
                         _write_normalized_game(db, league_id, normalized)
-                        _clear_failure(db, run_id=run_id, league_id=league_id, game_id=int(game_id), stage="hydrate")
-                        # Do not hold row/index locks while making the next
-                        # remote request. The daily scheduler may also write
-                        # NHL rows, and PostgreSQL otherwise can deadlock.
+                        if normalized["stats_complete"]:
+                            _clear_failure(db, run_id=run_id, league_id=league_id, game_id=int(game_id), stage="hydrate")
+                        else:
+                            _record_failure(
+                                db, run_id=run_id, league_id=league_id, game_id=int(game_id),
+                                season_id=season_id, stage="hydrate",
+                                error=NhlIngestError("Final game has incomplete NHL team stats"),
+                            )
                         db.commit()
                     scheduled += 1
                     hydrated += 1
@@ -572,8 +652,12 @@ def run_nhl_history_backfill(
                             error=exc,
                         )
                         db.commit()
+            if (current - date_from).days % 7 == 6 or current == date_to:
+                LOGGER.info("NHL backfill reached %s hydrated=%s already_verified=%s incomplete=%s failed=%s",
+                            current, hydrated, already_verified, incomplete, failed)
             current += dt.timedelta(days=1)
-    except Exception as exc:
+    except BaseException as exc:
+        db.rollback()
         if run_row is not None:
             run_row.status = "failed"
             run_row.error_text = str(exc)[:4000]
@@ -582,8 +666,6 @@ def run_nhl_history_backfill(
         raise
     finally:
         client.close()
-        if lock_acquired:
-            _release_backfill_lock(db)
 
     result = {
         "league_code": "nhl",
@@ -592,12 +674,13 @@ def run_nhl_history_backfill(
         "scheduled_games": scheduled,
         "hydrated_games": hydrated,
         "incomplete_stat_games": incomplete,
+        "already_verified_games": already_verified,
         "failed_games": failed,
         "schedule_failures": schedule_failures,
         "dry_run": dry_run,
     }
     if run_row is not None:
-        run_row.status = "completed" if not failed and not schedule_failures else "completed_with_failures"
+        run_row.status = "completed" if not failed and not schedule_failures and not incomplete else "completed_with_failures"
         run_row.completed_at = dt.datetime.now(dt.UTC)
         run_row.counts_json = result
         db.commit()

@@ -1080,15 +1080,24 @@ def run_upcoming_predictions(
     db: Session,
     target_date: dt.date,
     league_code: str | None = None,
+    *,
+    refresh_schedule: bool = True,
 ) -> UpcomingRunStats:
     normalized = require_supported_league_code(league_code)
-    upsert_upcoming_schedule(db, target_date, league_code=normalized)
+    if refresh_schedule:
+        upsert_upcoming_schedule(db, target_date, league_code=normalized)
     games = get_upcoming_games(db, target_date, league_code=normalized)
 
     written = 0
     skipped = 0
 
     for game in games:
+        if normalized == "nhl" and (
+            game.status not in {"Scheduled", "Pre-game"} or game.scheduled_time_utc is None
+            or game.scheduled_time_utc <= dt.datetime.now(dt.UTC)
+        ):
+            skipped += 1
+            continue
         if game.home_team_id is None or game.away_team_id is None or game.game_date is None:
             skipped += 1
             continue

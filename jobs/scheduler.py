@@ -88,11 +88,11 @@ def _job_promote(_db, league_code: str):
     logger.info("%s model promotion complete: %s", league_code, details)
 
 
-def _job_predict_upcoming(db, league_code: str):
+def _job_predict_upcoming(db, league_code: str, *, refresh_schedule: bool = True):
     today = league_today(league_code)
     targets = (today, today + dt.timedelta(days=1))
     stats_by_date = [
-        run_upcoming_predictions(db, target, league_code=league_code)
+        run_upcoming_predictions(db, target, league_code=league_code, refresh_schedule=refresh_schedule)
         for target in targets
     ]
     totals = {
@@ -115,6 +115,38 @@ def _job_predict_upcoming(db, league_code: str):
         )
     except Exception:  # noqa: BLE001
         logger.exception("%s failed to record maintenance checkpoint", league_code)
+
+
+def _job_refresh_nhl(db):
+    from services.nhl_client import NhlClient
+    from services.nhl_ingest import nhl_writer_lock, update_nhl_completed_games, upsert_nhl_schedule
+    from services.prediction_pipeline import _update_prediction_record_correctness
+
+    today = league_today("nhl")
+    with nhl_writer_lock(db) as acquired:
+        if not acquired:
+            logger.info("NHL refresh deferred while another NHL writer is running")
+            return
+        scheduled = completed = 0
+        with NhlClient() as client:
+            # The first requested week includes today and tomorrow. Recent
+            # results are rechecked so a missed run can recover automatically.
+            for target in (today, today + dt.timedelta(days=1)):
+                scheduled += upsert_nhl_schedule(db, target, client=client)
+            for days_ago in range(6, -1, -1):
+                target = today - dt.timedelta(days=days_ago)
+                completed += update_nhl_completed_games(db, target, client=client)
+                _update_prediction_record_correctness(db, target, league_code="nhl")
+        if completed:
+            recompute_rolling_averages(db, league_code="nhl")
+        if get_model_status(league_code="nhl").get("active"):
+            _job_predict_upcoming(db, "nhl", refresh_schedule=False)
+        else:
+            record_scheduler_maintenance_success(
+                db, league_code="nhl", run_date=today,
+                totals={"schedule_rows": scheduled, "completed_games": completed},
+            )
+        logger.info("NHL feed refreshed date=%s schedule_rows=%s final_updates=%s", today, scheduled, completed)
 
 
 def _job_weekly_compare(db, league_code: str):
@@ -160,24 +192,38 @@ def start_scheduler() -> BackgroundScheduler:
     scheduler = BackgroundScheduler(timezone=settings.scheduler_timezone)
 
     for league_code in _active_league_codes():
-        scheduler.add_job(
-            lambda lc=league_code: _run_db_job(lambda db: _job_upcoming_schedule(db, lc)),
-            trigger=CronTrigger(hour=9, minute=0, timezone=settings.scheduler_timezone),
-            id=f"{league_code}_upcoming_schedule",
-            replace_existing=True,
-        )
-        scheduler.add_job(
-            lambda lc=league_code: _run_db_job(lambda db: _job_yesterday_updates(db, lc)),
-            trigger=CronTrigger(hour=9, minute=10, timezone=settings.scheduler_timezone),
-            id=f"{league_code}_yesterday_updates",
-            replace_existing=True,
-        )
-        scheduler.add_job(
-            lambda lc=league_code: _run_db_job(lambda db: _job_rolling(db, lc)),
-            trigger=CronTrigger(hour=9, minute=20, timezone=settings.scheduler_timezone),
-            id=f"{league_code}_rolling_recompute",
-            replace_existing=True,
-        )
+        if league_code == "nhl":
+            scheduler.add_job(
+                lambda: _run_db_job(_job_refresh_nhl),
+                trigger=IntervalTrigger(
+                    minutes=max(15, int(settings.upcoming_prediction_refresh_minutes)),
+                    timezone=settings.scheduler_timezone,
+                ),
+                id="nhl_feed_refresh",
+                replace_existing=True,
+                next_run_time=dt.datetime.now(dt.UTC),
+                coalesce=True,
+                max_instances=1,
+            )
+        else:
+            scheduler.add_job(
+                lambda lc=league_code: _run_db_job(lambda db: _job_upcoming_schedule(db, lc)),
+                trigger=CronTrigger(hour=9, minute=0, timezone=settings.scheduler_timezone),
+                id=f"{league_code}_upcoming_schedule",
+                replace_existing=True,
+            )
+            scheduler.add_job(
+                lambda lc=league_code: _run_db_job(lambda db: _job_yesterday_updates(db, lc)),
+                trigger=CronTrigger(hour=9, minute=10, timezone=settings.scheduler_timezone),
+                id=f"{league_code}_yesterday_updates",
+                replace_existing=True,
+            )
+            scheduler.add_job(
+                lambda lc=league_code: _run_db_job(lambda db: _job_rolling(db, lc)),
+                trigger=CronTrigger(hour=9, minute=20, timezone=settings.scheduler_timezone),
+                id=f"{league_code}_rolling_recompute",
+                replace_existing=True,
+            )
         scheduler.add_job(
             lambda lc=league_code: _run_db_job(lambda db: _job_train(db, lc)),
             trigger=CronTrigger(hour=9, minute=30, timezone=settings.scheduler_timezone),
@@ -190,16 +236,17 @@ def start_scheduler() -> BackgroundScheduler:
             id=f"{league_code}_model_promote",
             replace_existing=True,
         )
-        scheduler.add_job(
-            lambda lc=league_code: _run_db_job(lambda db: _job_predict_upcoming(db, lc)),
-            trigger=IntervalTrigger(
-                minutes=max(15, int(settings.upcoming_prediction_refresh_minutes)),
-                timezone=settings.scheduler_timezone,
-            ),
-            id=f"{league_code}_predict_upcoming",
-            replace_existing=True,
-            next_run_time=dt.datetime.now(dt.UTC),
-        )
+        if league_code != "nhl":
+            scheduler.add_job(
+                lambda lc=league_code: _run_db_job(lambda db: _job_predict_upcoming(db, lc)),
+                trigger=IntervalTrigger(
+                    minutes=max(15, int(settings.upcoming_prediction_refresh_minutes)),
+                    timezone=settings.scheduler_timezone,
+                ),
+                id=f"{league_code}_predict_upcoming",
+                replace_existing=True,
+                next_run_time=dt.datetime.now(dt.UTC),
+            )
         scheduler.add_job(
             lambda lc=league_code: _run_db_job(lambda db: _job_weekly_compare(db, lc)),
             trigger=CronTrigger(day_of_week="sun", hour=10, minute=0, timezone=settings.scheduler_timezone),

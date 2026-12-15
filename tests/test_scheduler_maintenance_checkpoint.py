@@ -12,7 +12,7 @@ def test_job_predict_upcoming_records_maintenance_checkpoint(monkeypatch):
     monkeypatch.setattr(
         scheduler,
         "run_upcoming_predictions",
-        lambda _db, _target, league_code: SimpleNamespace(
+        lambda _db, _target, league_code, **_kwargs: SimpleNamespace(
             predictions_written=7,
             skipped_games=2,
             league_code=league_code,
@@ -34,4 +34,4 @@ def test_job_predict_upcoming_records_maintenance_checkpoint(monkeypatch):
     assert captured["db"] is db
     assert captured["league_code"] == "ohl"
     assert isinstance(captured["run_date"], dt.date)
-    assert captured["totals"] == {"predictions_written": 7, "skipped_games": 2}
+    assert captured["totals"] == {"predictions_written": 14, "skipped_games": 4}
