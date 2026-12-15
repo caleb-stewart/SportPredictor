@@ -1,6 +1,6 @@
 # SportPredictor (Python-Only FastAPI Backend)
 
-CHL predictor backend (`whl`, `ohl`, `lhjmq`) using FastAPI + SQLAlchemy + APScheduler.
+Hockey predictor backend (`whl`, `ohl`, `lhjmq`, `nhl`) using FastAPI + SQLAlchemy + APScheduler.
 
 ## Pre-Cutover Safety
 
@@ -88,6 +88,31 @@ Direct API run:
 ```bash
 uvicorn main:app --reload --port 3141
 ```
+
+## NHL ingestion
+
+NHL schedules and final scores come from GameCenter. The importer reads shots,
+power plays and faceoff totals from the structured GameCenter team stats feed.
+Game Summary and Faceoff Summary reports fill gaps where available. NHL uses
+its own provider game and team IDs in the league-scoped PostgreSQL tables.
+
+With the scheduler enabled, NHL refreshes today and tomorrow's schedule and
+checks the past seven days for final scores every 30 minutes by default.
+Only verified final games with complete stats enter the NHL model dataset.
+The NHL overview can display the next slate before a model is promoted.
+
+For a bounded import in the Home Lab Compose project, verify a database backup
+and start with a dry run using the target date range:
+
+```bash
+docker compose exec -T api python -m scripts.backfill_nhl_history \
+  --date-from 2026-12-07 --date-to 2026-12-13 --dry-run
+```
+
+Run the same command without `--dry-run` to write. A repeated range skips
+already verified games. An incomplete or failed import exits with status 2.
+Use `--resume-run-id` with the same date range to resume an interrupted import.
+Feed refresh activity appears in the API logs and the league maintenance endpoint.
 
 ## API Endpoints
 

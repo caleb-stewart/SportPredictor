@@ -859,6 +859,103 @@ def list_predicted_games(
     )
 
 
+def _game_with_teams_query():
+    home_team_alias = aliased(ChlTeam)
+    away_team_alias = aliased(ChlTeam)
+    return (
+        select(ChlGame, home_team_alias, away_team_alias)
+        .join(
+            home_team_alias,
+            and_(
+                home_team_alias.league_id == ChlGame.league_id,
+                home_team_alias.hockeytech_id == ChlGame.home_team_id,
+            ),
+            isouter=True,
+        )
+        .join(
+            away_team_alias,
+            and_(
+                away_team_alias.league_id == ChlGame.league_id,
+                away_team_alias.hockeytech_id == ChlGame.away_team_id,
+            ),
+            isouter=True,
+        )
+    )
+
+
+def _serialize_game_fields(
+    game: ChlGame, home_team: ChlTeam | None, away_team: ChlTeam | None, league_code: str
+) -> dict[str, Any]:
+    game_resolution_state = resolution_state(
+        status=game.status,
+        period=game.period,
+        provider_final=getattr(game, "provider_final", None),
+        provider_pending_final=getattr(game, "provider_pending_final", None),
+        home_score=game.home_goal_count,
+        away_score=game.away_goal_count,
+    )
+    game_is_final = game_resolution_state == "final"
+
+    return {
+        "league_code": league_code,
+        "game_id": int(game.game_id),
+        "game_date": game.game_date,
+        "status": game.status,
+        "provider_final": getattr(game, "provider_final", None),
+        "provider_pending_final": getattr(game, "provider_pending_final", None),
+        "resolution_state": game_resolution_state,
+        "is_final": game_is_final,
+        "venue": game.venue,
+        "scheduled_time_utc": game.scheduled_time_utc,
+        "period": game.period,
+        "final_score": {
+            "home": game.home_goal_count,
+            "away": game.away_goal_count,
+        },
+        "home_team": _serialize_team(
+            home_team,
+            league_code=league_code,
+            fallback_provider_id=game.home_team_id,
+            fallback_name=game.home_team,
+        ),
+        "away_team": _serialize_team(
+            away_team,
+            league_code=league_code,
+            fallback_provider_id=game.away_team_id,
+            fallback_name=game.away_team,
+        ),
+    }
+
+
+def _nhl_next_slate(db: Session, as_of_date: dt.date, team_provider_id: int | None) -> list[dict[str, Any]]:
+    conditions = [
+        ChlGame.league_id == _league_id_for_code("nhl"),
+        ChlGame.game_date >= as_of_date,
+        ChlGame.provider_final.is_not(True),
+        ChlGame.status.in_(("Scheduled", "Pre-game", "Live", "Awaiting final")),
+    ]
+    if team_provider_id is not None:
+        conditions.append(or_(ChlGame.home_team_id == team_provider_id, ChlGame.away_team_id == team_provider_id))
+    first_date = select(func.min(ChlGame.game_date)).where(*conditions).scalar_subquery()
+    rows = db.execute(_game_with_teams_query().where(*conditions, ChlGame.game_date == first_date)).all()
+    return [
+        {
+            **_serialize_game_fields(game, home_team, away_team, "nhl"),
+            "prediction_timestamp": None,
+            "prediction_date": None,
+            "predictions_by_k": [],
+            "consensus_k_value": None,
+            "consensus_predicted_winner_db_team_id": None,
+            "consensus_predicted_winner_provider_team_id": None,
+            "consensus_predicted_winner_name": None,
+            "consensus_correct": None,
+            "resolved_count": 0,
+            "correct_count": 0,
+        }
+        for game, home_team, away_team in rows
+    ]
+
+
 def get_next_predicted_slate(
     db: Session,
     league_code: str,
@@ -871,17 +968,23 @@ def get_next_predicted_slate(
     normalized_league = _ensure_league(league_code)
     effective_as_of = as_of_date or _league_today(normalized_league)
 
+    scheduled = _nhl_next_slate(db, effective_as_of, team_provider_id) if normalized_league == "nhl" else []
+    slate_date = scheduled[0]["game_date"] if scheduled else None
     rows = _query_prediction_rows(
         db,
         normalized_league,
         prediction_date_from=None,
         prediction_date_to=None,
-        game_date_from=effective_as_of,
-        game_date_to=None,
+        game_date_from=slate_date or effective_as_of,
+        game_date_to=slate_date,
         team_provider_id=team_provider_id,
     )
     items = _aggregate_predicted_games(rows, league_code=normalized_league)
-    upcoming_items = _sort_for_upcoming([item for item in items if _is_upcoming(item, effective_as_of)])
+    if scheduled:
+        predictions = {item["game_id"]: item for item in items}
+        upcoming_items = _sort_for_upcoming([predictions.get(item["game_id"], item) for item in scheduled])
+    else:
+        upcoming_items = _sort_for_upcoming([item for item in items if _is_upcoming(item, effective_as_of)])
 
     if not upcoming_items:
         return {
@@ -1525,41 +1628,15 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
     normalized_league = _ensure_league(league_code)
     league_id = _league_id_for_code(normalized_league)
 
-    home_team_alias = aliased(ChlTeam)
-    away_team_alias = aliased(ChlTeam)
     game_row = db.execute(
-        select(ChlGame, home_team_alias, away_team_alias)
-        .join(
-            home_team_alias,
-            and_(
-                home_team_alias.league_id == ChlGame.league_id,
-                home_team_alias.hockeytech_id == ChlGame.home_team_id,
-            ),
-            isouter=True,
-        )
-        .join(
-            away_team_alias,
-            and_(
-                away_team_alias.league_id == ChlGame.league_id,
-                away_team_alias.hockeytech_id == ChlGame.away_team_id,
-            ),
-            isouter=True,
-        )
-        .where(ChlGame.league_id == league_id, ChlGame.game_id == game_id)
+        _game_with_teams_query().where(ChlGame.league_id == league_id, ChlGame.game_id == game_id)
     ).one_or_none()
     if game_row is None:
         raise GameNotFoundError(f"Game not found: {game_id}")
 
     game, home_team, away_team = game_row
-    game_resolution_state = resolution_state(
-        status=game.status,
-        period=game.period,
-        provider_final=getattr(game, "provider_final", None),
-        provider_pending_final=getattr(game, "provider_pending_final", None),
-        home_score=game.home_goal_count,
-        away_score=game.away_goal_count,
-    )
-    game_is_final = game_resolution_state == "final"
+    game_fields = _serialize_game_fields(game, home_team, away_team, normalized_league)
+    game_is_final = game_fields["is_final"]
 
     predicted_team = aliased(ChlTeam)
     actual_team = aliased(ChlTeam)
@@ -1623,33 +1700,7 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
     correct_games_count = 1 if game_is_final and consensus and consensus.get("ensemble_correct") is True else 0
 
     return {
-        "league_code": normalized_league,
-        "game_id": int(game.game_id),
-        "game_date": game.game_date,
-        "status": game.status,
-        "provider_final": getattr(game, "provider_final", None),
-        "provider_pending_final": getattr(game, "provider_pending_final", None),
-        "resolution_state": game_resolution_state,
-        "is_final": game_is_final,
-        "venue": game.venue,
-        "scheduled_time_utc": game.scheduled_time_utc,
-        "period": game.period,
-        "final_score": {
-            "home": game.home_goal_count,
-            "away": game.away_goal_count,
-        },
-        "home_team": _serialize_team(
-            home_team,
-            league_code=normalized_league,
-            fallback_provider_id=game.home_team_id,
-            fallback_name=game.home_team,
-        ),
-        "away_team": _serialize_team(
-            away_team,
-            league_code=normalized_league,
-            fallback_provider_id=game.away_team_id,
-            fallback_name=game.away_team,
-        ),
+        **game_fields,
         "scoring_breakdown": game.scoring_breakdown,
         "shots_on_goal": game.shots_on_goal,
         "power_play": game.power_play,

@@ -500,3 +500,27 @@ def test_get_team_performance_raises_for_missing_team():
         assert "provider_team_id=9999" in str(exc)
     else:
         raise AssertionError("Expected TeamNotFoundError for unknown team")
+
+
+def test_nhl_next_slate_includes_scheduled_games_without_predictions(monkeypatch):
+    game_date = dt.date(2026, 12, 15)
+    scheduled_time = dt.datetime(2026, 12, 16, 0, 0, tzinfo=dt.UTC)
+    game = _game_item(
+        game_id=2026020536,
+        game_date=game_date,
+        scheduled_time=scheduled_time,
+        consensus_correct=None,
+        resolved_count=0,
+        correct_count=0,
+        prediction_rows=0,
+    )
+    game.update(league_code="nhl", status="Scheduled", prediction_timestamp=None, prediction_date=None)
+    monkeypatch.setattr(leagues_service, "_nhl_next_slate", lambda *_args: [game])
+    monkeypatch.setattr(leagues_service, "_query_prediction_rows", lambda *_args, **_kwargs: [])
+
+    slate = leagues_service.get_next_predicted_slate(object(), "nhl", as_of_date=game_date, team_provider_id=None)
+
+    assert slate["target_game_date"] == game_date
+    assert slate["games_count"] == 1
+    assert slate["predictions_count"] == 0
+    assert slate["games"][0]["game_id"] == 2026020536

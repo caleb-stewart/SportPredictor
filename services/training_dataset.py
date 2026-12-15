@@ -70,7 +70,7 @@ WHERE g.game_date IS NOT NULL
   AND g.home_goal_count IS NOT NULL
   AND g.away_goal_count IS NOT NULL
   AND h.k_value IN (5, 10, 15)
-  AND g.league_id = {league_id}
+  AND g.league_id = {league_id}{provider_filter}
 ORDER BY g.game_date, g.game_id, h.k_value
 """
 
@@ -132,7 +132,14 @@ def _canonical_sql(league_code: str | None = None) -> str:
     league_cfg = CHL_LEAGUES.get(normalized)
     if not league_cfg:
         raise ValueError(f"Unsupported league_code for training dataset: {league_code}")
-    return CANONICAL_SQL_CHL_TEMPLATE.format(league_id=int(league_cfg["id"]))
+    provider_filter = ""
+    if normalized == "nhl":
+        provider_filter = (
+            "\n  AND g.provider_final IS TRUE"
+            "\n  AND g.scorebar_snapshot->'_team_stats'->>'complete' = 'true'"
+            "\n  AND g.season_name NOT LIKE '%Preseason'"
+        )
+    return CANONICAL_SQL_CHL_TEMPLATE.format(league_id=int(league_cfg["id"]), provider_filter=provider_filter)
 
 
 def load_canonical_dataset(db: Optional[DbConfig] = None, league_code: str | None = None) -> pd.DataFrame:

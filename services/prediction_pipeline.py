@@ -748,7 +748,6 @@ def recompute_rolling_averages(
     league_code: str | None = None,
 ) -> int:
     normalized_league, stores = _resolve_write_stores(db, league_code)
-    del normalized_league
 
     k_targets = k_values or K_VALUES
     rows_written = 0
@@ -771,6 +770,12 @@ def recompute_rolling_averages(
             game_model,
             league_id,
         )
+        if normalized_league == "nhl":
+            games_stmt = games_stmt.where(
+                game_model.provider_final.is_(True),
+                game_model.scorebar_snapshot["_team_stats"]["complete"].as_boolean().is_(True),
+                game_model.season_name.not_like("%Preseason"),
+            )
         league_games = [
             game
             for game in db.scalars(games_stmt).all()
