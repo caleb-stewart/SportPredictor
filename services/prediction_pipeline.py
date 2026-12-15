@@ -4,7 +4,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import and_, case, desc, func, or_, select, update
+from sqlalchemy import and_, case, delete, desc, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, aliased
 
@@ -749,6 +749,10 @@ def recompute_rolling_averages(
 ) -> int:
     normalized_league, stores = _resolve_write_stores(db, league_code)
 
+    if normalized_league == "nhl":
+        # Serialize NHL rebuilds independently of the provider writer lock.
+        db.execute(select(func.pg_advisory_xact_lock(907241632)))
+
     k_targets = k_values or K_VALUES
     rows_written = 0
     now = dt.datetime.now(dt.UTC)
@@ -859,6 +863,15 @@ def recompute_rolling_averages(
                         )
                     )
                     rows_written += 1
+
+        if normalized_league == "nhl":
+            # Clear old derived features that could not be rebuilt from verified
+            # results. Existing predictions and game data are kept intact.
+            obsolete = delete(rolling_model).where(
+                rolling_model.k_value.in_(k_targets),
+                or_(rolling_model.updated_at.is_(None), rolling_model.updated_at < now),
+            )
+            db.execute(apply_league_scope(obsolete, rolling_model, league_id))
 
     db.commit()
     return rows_written
