@@ -28,6 +28,7 @@ from services.feature_builder import (
     build_features_by_k,
 )
 from services.hockeytech_client import HockeyTechClient
+from services.nhl_ingest import verified_nhl_regular_results
 from services.predictor import get_model_status, predict_from_payload
 from services.game_resolution import coerce_provider_flag, is_game_final
 
@@ -774,11 +775,7 @@ def recompute_rolling_averages(
             )
             games_stmt = apply_league_scope(games_stmt, game_model, league_id)
             if normalized_league == "nhl":
-                games_stmt = games_stmt.where(
-                    game_model.provider_final.is_(True),
-                    game_model.scorebar_snapshot["_team_stats"]["complete"].as_boolean().is_(True),
-                    game_model.season_name.not_like("%Preseason"),
-                )
+                games_stmt = games_stmt.where(*verified_nhl_regular_results(game_model))
             games = db.scalars(games_stmt).all()
 
             for idx, game in enumerate(games):

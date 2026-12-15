@@ -454,6 +454,14 @@ def _is_final(game: dict[str, Any]) -> bool:
             and str(game.get("gameScheduleState") or "").upper() not in INACTIVE_SCHEDULE_STATES)
 
 
+def verified_nhl_regular_results(game_model):
+    return (
+        game_model.provider_final.is_(True),
+        game_model.scorebar_snapshot["_team_stats"]["complete"].as_boolean().is_(True),
+        game_model.season_name.like("% Regular Season"),
+    )
+
+
 def _has_verified_stats(snapshot: dict[str, Any] | None) -> bool:
     return bool((snapshot or {}).get("_team_stats", {}).get("complete"))
 

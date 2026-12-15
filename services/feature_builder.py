@@ -8,6 +8,7 @@ from sqlalchemy import desc, or_, select
 from sqlalchemy.orm import Session
 
 from services.context_features import compute_matchup_context_features
+from services.nhl_ingest import verified_nhl_regular_results
 from services.data_backend import (
     CHL_LEAGUES,
     DataBackendError,
@@ -144,6 +145,50 @@ def _latest_rolling_average_stmt(
     return stmt
 
 
+def _nhl_team_windows(
+    db: Session, game_model, league_id: int, team_id: int, game_date: dt.date, k_values: list[int]
+) -> dict[str, dict[str, float]]:
+    stmt = select(game_model).where(
+        *verified_nhl_regular_results(game_model),
+        game_model.game_date < game_date,
+        or_(game_model.home_team_id == team_id, game_model.away_team_id == team_id),
+    ).order_by(desc(game_model.game_date), desc(game_model.game_id)).limit(max(k_values))
+    games = db.scalars(apply_league_scope(stmt, game_model, league_id)).all()
+    if len(games) < max(k_values):
+        raise InsufficientHistoryError(f"Insufficient verified NHL history for team {team_id} before {game_date}.")
+
+    metrics: dict[str, list[float]] = {
+        key: [] for key in (
+            "goals_for_avg", "goals_against_avg", "shots_for_avg", "shots_against_avg",
+            "power_play_percentage_avg", "power_play_percentage_against_avg",
+            "faceoff_win_percentage_avg", "faceoff_win_percentage_against_avg",
+        )
+    }
+    for game in games:
+        ours, theirs = ("home", "away") if game.home_team_id == team_id else ("away", "home")
+        for key, side, stat in (
+            ("goals_for_avg", ours, "goal_count"), ("goals_against_avg", theirs, "goal_count"),
+            ("shots_for_avg", ours, "shots_on_goal_total"), ("shots_against_avg", theirs, "shots_on_goal_total"),
+            ("power_play_percentage_avg", ours, "power_play_percentage"),
+            ("power_play_percentage_against_avg", theirs, "power_play_percentage"),
+            ("faceoff_win_percentage_avg", ours, "faceoff_win_percentage"),
+            ("faceoff_win_percentage_against_avg", theirs, "faceoff_win_percentage"),
+        ):
+            metrics[key].append(float(getattr(game, f"{side}_{stat}")))
+
+    windows = {}
+    for k in k_values:
+        values = {key: sum(results[:k]) / k for key, results in metrics.items()}
+        values.update(
+            goals_diff=values["goals_for_avg"] - values["goals_against_avg"],
+            ppp_diff=values["power_play_percentage_avg"] - values["power_play_percentage_against_avg"],
+            sog_diff=values["shots_for_avg"] - values["shots_against_avg"],
+            fowp_diff=values["faceoff_win_percentage_avg"] - values["faceoff_win_percentage_against_avg"],
+        )
+        windows[str(k)] = values
+    return windows
+
+
 def build_features_by_k(
     db: Session,
     home_team_hockeytech_id: int,
@@ -153,7 +198,7 @@ def build_features_by_k(
     league_code: str | None = None,
 ) -> dict[str, Any]:
     k_targets = k_values or K_VALUES
-    _, store, league_id = _resolve_store(db, league_code)
+    normalized, store, league_id = _resolve_store(db, league_code)
 
     context = resolve_matchup_context(
         db=db,
@@ -163,23 +208,30 @@ def build_features_by_k(
         league_code=league_code,
     )
 
-    features_by_k: dict[str, dict[str, dict[str, float]]] = {}
-
-    for k in k_targets:
-        home_avg = _latest_rolling_average(db, context.home_team.id, k, game_date, league_code=league_code)
-        away_avg = _latest_rolling_average(db, context.away_team.id, k, game_date, league_code=league_code)
-
-        if home_avg is None or away_avg is None:
-            raise InsufficientHistoryError(
-                f"Insufficient rolling history for k={k} before {game_date.isoformat()}."
-            )
-
-        features_by_k[str(k)] = {
-            "home": _feature_map_from_avg(home_avg),
-            "away": _feature_map_from_avg(away_avg),
-        }
-
     game_model = store.game_model
+    if normalized == "nhl":
+        # Stored averages describe the games BEFORE their historical matchup.
+        # A new matchup must include the latest available final in its window.
+        home = _nhl_team_windows(db, game_model, league_id, home_team_hockeytech_id, game_date, k_targets)
+        away = _nhl_team_windows(db, game_model, league_id, away_team_hockeytech_id, game_date, k_targets)
+        features_by_k = {str(k): {"home": home[str(k)], "away": away[str(k)]} for k in k_targets}
+    else:
+        features_by_k: dict[str, dict[str, dict[str, float]]] = {}
+
+        for k in k_targets:
+            home_avg = _latest_rolling_average(db, context.home_team.id, k, game_date, league_code=league_code)
+            away_avg = _latest_rolling_average(db, context.away_team.id, k, game_date, league_code=league_code)
+
+            if home_avg is None or away_avg is None:
+                raise InsufficientHistoryError(
+                    f"Insufficient rolling history for k={k} before {game_date.isoformat()}."
+                )
+
+            features_by_k[str(k)] = {
+                "home": _feature_map_from_avg(home_avg),
+                "away": _feature_map_from_avg(away_avg),
+            }
+
     history_stmt = (
         select(
             game_model.game_id,
@@ -197,6 +249,8 @@ def build_features_by_k(
         )
         .order_by(game_model.game_date.asc(), game_model.game_id.asc())
     )
+    if normalized == "nhl":
+        history_stmt = history_stmt.where(*verified_nhl_regular_results(game_model))
     history_stmt = apply_league_scope(history_stmt, game_model, league_id)
     history_rows = db.execute(history_stmt).all()
 

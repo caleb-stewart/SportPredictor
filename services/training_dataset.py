@@ -75,6 +75,13 @@ ORDER BY g.game_date, g.game_id, h.k_value
 """
 
 
+_NHL_RESULT_FILTER = (
+    "g.provider_final IS TRUE"
+    " AND g.scorebar_snapshot->'_team_stats'->>'complete' = 'true'"
+    " AND g.season_name LIKE '% Regular Season'"
+)
+
+
 @dataclass(frozen=True)
 class DbConfig:
     dbname: str = os.getenv("PGDATABASE", "sportpredictor_development")
@@ -132,13 +139,7 @@ def _canonical_sql(league_code: str | None = None) -> str:
     league_cfg = CHL_LEAGUES.get(normalized)
     if not league_cfg:
         raise ValueError(f"Unsupported league_code for training dataset: {league_code}")
-    provider_filter = ""
-    if normalized == "nhl":
-        provider_filter = (
-            "\n  AND g.provider_final IS TRUE"
-            "\n  AND g.scorebar_snapshot->'_team_stats'->>'complete' = 'true'"
-            "\n  AND g.season_name NOT LIKE '%Preseason'"
-        )
+    provider_filter = f"\n  AND {_NHL_RESULT_FILTER}" if normalized == "nhl" else ""
     return CANONICAL_SQL_CHL_TEMPLATE.format(league_id=int(league_cfg["id"]), provider_filter=provider_filter)
 
 
@@ -160,21 +161,32 @@ def load_canonical_dataset(db: Optional[DbConfig] = None, league_code: str | Non
     engineered_df = pd.DataFrame(engineered_rows)
     out = pd.concat([frame.reset_index(drop=True), engineered_df], axis=1)
 
-    games_frame = (
-        out[
-            [
-                "game_id",
-                "game_date",
-                "home_team_id",
-                "away_team_id",
-                "home_goal_count",
-                "away_goal_count",
+    if normalize_league_code(league_code) == "nhl":
+        # Include verified warm-up games in Elo and rest history even when
+        # those games have too little prior history to train the stacker.
+        history_sql = f"""
+            SELECT g.game_id, g.game_date, g.home_team_id, g.away_team_id,
+                   g.home_goal_count, g.away_goal_count
+            FROM chl_games g
+            WHERE g.league_id = {int(CHL_LEAGUES["nhl"]["id"])} AND {_NHL_RESULT_FILTER}
+        """
+        games_frame = pd.read_csv(StringIO(_run_psql_copy(history_sql, db_config)), parse_dates=["game_date"])
+    else:
+        games_frame = (
+            out[
+                [
+                    "game_id",
+                    "game_date",
+                    "home_team_id",
+                    "away_team_id",
+                    "home_goal_count",
+                    "away_goal_count",
+                ]
             ]
-        ]
-        .drop_duplicates(subset=["game_id"])
-        .sort_values(["game_date", "game_id"])
-        .reset_index(drop=True)
-    )
+            .drop_duplicates(subset=["game_id"])
+            .sort_values(["game_date", "game_id"])
+            .reset_index(drop=True)
+        )
     context_by_game = build_context_feature_map(games_frame=games_frame)
     context_df = pd.DataFrame(
         [
