@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import random
 from email.utils import parsedate_to_datetime
 import threading
 import time
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 
@@ -146,6 +148,44 @@ class NhlClient:
         games = self._day_games(score.get("games"), target_date_text)
         self._schedule_cache[target_date_text] = games
         return games
+
+    def get_regular_season_dates(self, game_date: dt.date) -> tuple[dt.date, dt.date]:
+        payload = self._request_json(f"/v1/schedule/{game_date.isoformat()}")
+        try:
+            start = dt.date.fromisoformat(payload["regularSeasonStartDate"])
+            end = dt.date.fromisoformat(payload["regularSeasonEndDate"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise NhlClientError(f"NHL schedule did not provide season dates for {game_date}") from exc
+        if not start <= game_date <= end:
+            raise NhlClientError(f"NHL schedule returned a different season for {game_date}")
+        return start, end
+
+    def get_regular_season_team_report(self, season_id: int, report: str) -> list[dict[str, Any]]:
+        if report not in {"summary", "powerplay", "faceoffwins"}:
+            raise NhlClientError(f"Unsupported NHL team game report: {report}")
+        url = f"{settings.nhl_stats_base_url.rstrip('/')}/team/{report}"
+        sort = json.dumps([{"property": field, "direction": "ASC"} for field in ("gameId", "teamId")])
+        rows: list[dict[str, Any]] = []
+        total = None
+        while total is None or len(rows) < total:
+            params = {
+                "isGame": "true",
+                "isAggregate": "false",
+                "cayenneExp": f"seasonId={season_id} and gameTypeId=2",
+                "sort": sort,
+                "start": len(rows),
+                "limit": 100,
+            }
+            payload = self._request_json(f"{url}?{urlencode(params)}")
+            page = payload.get("data")
+            page_total = payload.get("total")
+            if total is None:
+                total = page_total
+            if (not isinstance(total, int) or page_total != total or not isinstance(page, list)
+                    or not page or any(not isinstance(row, dict) for row in page) or len(rows) + len(page) > total):
+                raise NhlClientError(f"Incomplete NHL {report} report for season {season_id} at offset {len(rows)}")
+            rows.extend(page)
+        return rows
 
     def get_landing(self, game_id: int | str) -> dict[str, Any]:
         return self._request_json(f"/v1/gamecenter/{game_id}/landing")

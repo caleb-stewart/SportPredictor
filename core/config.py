@@ -34,6 +34,7 @@ class Settings(BaseSettings):
     chl_ingest_timeout_seconds: int = 30
 
     nhl_api_base_url: str = "https://api-web.nhle.com"
+    nhl_stats_base_url: str = "https://api.nhle.com/stats/rest/en"
     nhl_report_base_url: str = "https://www.nhl.com/scores/htmlreports"
     nhl_ingest_rps_limit: float = 3.0
     nhl_ingest_timeout_seconds: int = 30

@@ -114,6 +114,19 @@ already verified games. An incomplete or failed import exits with status 2.
 Use `--resume-run-id` with the same date range to resume an interrupted import.
 Feed refresh activity appears in the API logs and the league maintenance endpoint.
 
+For complete 32-team regular seasons since 2021–22, the season importer
+reconciles the GameCenter schedule with the NHL Stats team summary, power play,
+and faceoff reports. It verifies 82 finals per team before writing and preserves
+existing verified GameCenter detail records. The arguments are season starting
+years.
+
+```bash
+docker compose exec -T api python -m scripts.backfill_nhl_seasons 2023 2024 2025 --dry-run
+```
+
+Remove `--dry-run` to write the verified seasons, then rebuild NHL rolling
+features before retraining.
+
 ## API Endpoints
 
 - `GET /health`
