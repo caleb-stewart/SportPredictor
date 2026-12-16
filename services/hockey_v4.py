@@ -66,6 +66,10 @@ def goalie_history(directory, games):
         with gzip.open(directory / f"goalies-{year}.json.gz", "rt") as f:
             for row in json.load(f):
                 records[row["gameId"]].append(row)
+    return validated_goalies(records, games)
+
+
+def validated_goalies(records, games):
     result = {}
     for game in games.itertuples():
         rows = records.get(game.game_id, [])

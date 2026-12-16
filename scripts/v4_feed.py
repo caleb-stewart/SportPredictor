@@ -13,7 +13,7 @@ from email.utils import parsedate_to_datetime
 import httpx
 
 SQL = """
-SELECT league_id, game_id, game_date, home_team_id, away_team_id, scheduled_time_utc,
+SELECT league_id, game_id, season_id, game_date, home_team_id, away_team_id, scheduled_time_utc,
  provider_final, provider_pending_final, home_goal_count, away_goal_count,
  home_shots_on_goal_total, away_shots_on_goal_total,
  home_power_play_percentage::float, away_power_play_percentage::float,

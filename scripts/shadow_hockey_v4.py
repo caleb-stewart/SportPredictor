@@ -6,6 +6,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -72,7 +73,9 @@ def first_write(path, data):
     return True
 
 
-def record(model_dir, rows, dest):
+def record(
+    model_dir, rows, dest, *, history=None, quality=None, goalies=None, feature_date=None, snapshot=None
+):
     path = model_dir / "private.joblib"
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if f"{digest}  private.joblib" not in (model_dir / "sha256.txt").read_text().splitlines():
@@ -81,7 +84,14 @@ def record(model_dir, rows, dest):
     bundle = joblib.load(path)
     league = bundle["league"]
     frozen = dt.date.fromisoformat(bundle["through"])
-    fixtures = upcoming(rows, league, dt.datetime.now(dt.UTC), frozen)
+    boundary = feature_date or frozen
+    fixtures = upcoming(rows, league, dt.datetime.now(dt.UTC), boundary)
+    if history is not None and not history.empty:
+        if history.game_date.min().date() <= frozen or history.game_date.max().date() > boundary:
+            raise ValueError("Additional results outside the pregame window")
+        bundle["games"] = pd.concat([bundle["games"], history], ignore_index=True)
+        bundle["quality"].update(quality or {})
+        bundle["goalies"].update(goalies or {})
     if fixtures.empty:
         return 0
     inputs = features(bundle["games"], league, bundle["quality"], bundle["goalies"], fixtures).loc[
@@ -106,6 +116,9 @@ def record(model_dir, rows, dest):
             "scheduled": r.scheduled_time_utc,
             "issued": now.isoformat(),
             "training_through": str(frozen),
+            "features_through": str(boundary),
+            "snapshot": snapshot,
+            "features": inputs.iloc[i].to_dict(),
             "model_sha256": digest,
             "challenger": bundle["challenger"],
             "home_probability": {name: float(p[i]) for name, p in probabilities.items()},
@@ -141,7 +154,18 @@ def evaluate(rows, dest, league):
     if pairs:
         frame = pd.DataFrame(pairs, columns=["actual", "baseline", "challenger"])
         for k in ("baseline", "challenger"):
-            result[k] = compute_metrics(frame.actual.values, frame[k].values).as_dict()
+            metrics = compute_metrics(frame.actual.values, frame[k].values).as_dict()
+            if not math.isfinite(metrics["auc"]):
+                metrics["auc"] = None
+            correct = frame[k].ge(0.5) == frame.actual
+            selected = frame[k].ge(0.6) | frame[k].le(0.4)
+            result[k] = {
+                **metrics,
+                "correct": int(correct.sum()),
+                "selected": int(selected.sum()),
+                "selected_correct": int(correct[selected].sum()),
+            }
+        result["additional_correct"] = result["challenger"]["correct"] - result["baseline"]["correct"]
     return result
 
 

@@ -81,13 +81,13 @@ def compute_metrics(y_true: np.ndarray, probabilities: np.ndarray) -> HoldoutMet
     preds = (probs >= 0.5).astype(int)
 
     try:
-        auc_val = float(roc_auc_score(y_true, probs))
+        auc_val = float(roc_auc_score(y_true, probs)) if np.unique(y_true).size > 1 else float("nan")
     except ValueError:
         auc_val = float("nan")
 
     return HoldoutMetrics(
         accuracy=float(accuracy_score(y_true, preds)),
-        log_loss=float(log_loss(y_true, probs)),
+        log_loss=float(log_loss(y_true, probs, labels=[0, 1])),
         brier=float(brier_score_loss(y_true, probs)),
         auc=auc_val,
     )
