@@ -42,7 +42,20 @@ def test_season_reports_join_by_team_and_preserve_the_official_shootout_final():
     assert values["scorebar_snapshot"]["_team_stats"] == {"source": "nhl_stats", "complete": True}
     assert "scoring_breakdown" not in values
 
-    reports["faceoffwins"][(game["id"], 13)]["faceoffsWon"] = 24
+    class Reports:
+        def get_faceoff_summary_report(self, game_id):
+            assert game_id == game["id"]
+            return "Per EV PP SH TOT TOT 24-56/43% Zone Per EV PP SH TOT TOT 32-56/57% Zone"
+
+    home_stats = reports["faceoffwins"][(game["id"], 13)]
+    home_stats.update(faceoffsLost=25, totalFaceoffs=57)
+    corrected = _normalize_report_game(game, reports, Reports())["values"]
+    assert corrected["fow"] == values["fow"]
+    assert corrected["scorebar_snapshot"]["_team_stats"]["source"] == "nhl_stats_with_faceoff_summary"
+    home_stats.update(faceoffsWon=31, faceoffsLost=26)
+    with pytest.raises(NhlIngestError, match="disagree on wins"):
+        _normalize_report_game(game, reports, Reports())
+    home_stats["faceoffsWon"] = 24
     with pytest.raises(NhlIngestError, match="faceoff wins and losses"):
         _normalize_report_game(game, reports)
 

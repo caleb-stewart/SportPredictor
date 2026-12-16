@@ -43,11 +43,13 @@ def _whole_number(value: Any) -> int:
 def _normalize_report_game(
     game: dict[str, Any],
     reports: dict[str, dict[tuple[int, int], dict[str, Any]]],
+    client: NhlClient | None = None,
 ) -> dict[str, Any]:
     game_id = game["id"]
     stats: dict[str, dict[str, Any]] = {
         category: {"category": category} for category in ("sog", "powerPlay", "faceoffWins")
     }
+    faceoff_wins = {}
     for side, home_road in (("home", "H"), ("away", "R")):
         team_id = game[f"{side}Team"]["id"]
         try:
@@ -64,6 +66,7 @@ def _normalize_report_game(
             stats["powerPlay"][f"{side}Value"] = (
                 f"{_whole_number(power_play['powerPlayGoalsFor'])}/{_whole_number(power_play['ppOpportunities'])}"
             )
+            faceoff_wins["home" if side == "home" else "visiting"] = wins
             stats["faceoffWins"][f"{side}Value"] = f"{wins}/{total}"
         except (KeyError, ValueError) as exc:
             raise NhlIngestError(f"Invalid NHL {side} report for game {game_id}: {exc}") from exc
@@ -71,9 +74,20 @@ def _normalize_report_game(
     # The schedule supplies official final scores, including the shootout
     # winner's credited goal. The team reports supply individual game stats.
     normalized = normalize_nhl_completed_game(game, team_game_stats=list(stats.values()))
+    source = "nhl_stats"
+    if client is not None and not normalized["values"]["fow"]:
+        # A team report can disagree on the denominator (e.g. 2021020224).
+        # Require internally consistent period totals and both original win counts.
+        normalized = normalize_nhl_completed_game(
+            game, team_game_stats=list(stats.values()),
+            faceoff_summary_html=client.get_faceoff_summary_report(game_id),
+        )
+        if normalized["values"]["fow"] != faceoff_wins:
+            raise NhlIngestError(f"NHL faceoff reports disagree on wins for game {game_id}")
+        source = "nhl_stats_with_faceoff_summary"
     if not normalized["stats_complete"]:
         raise NhlIngestError(f"NHL reports do not contain complete team stats for game {game_id}")
-    normalized["values"]["scorebar_snapshot"]["_team_stats"]["source"] = "nhl_stats"
+    normalized["values"]["scorebar_snapshot"]["_team_stats"]["source"] = source
     normalized["values"].pop("scoring_breakdown", None)
     normalized["update_values"].pop("scoring_breakdown", None)
     return normalized
@@ -119,7 +133,7 @@ def _load_regular_season(client: NhlClient, season_start: int) -> tuple[list[dic
     team_counts = Counter(team_id for _, team_id in team_games)
     if len(team_counts) != 32 or set(team_counts.values()) != {82}:
         raise NhlIngestError(f"NHL season {season_id} does not have 82 finals for all 32 teams")
-    return [_normalize_report_game(game, reports) for game in games.values()], start, end
+    return [_normalize_report_game(game, reports, client) for game in games.values()], start, end
 
 
 def import_nhl_regular_season(db: Session, season_start: int, *, dry_run: bool = False) -> dict[str, Any]:
