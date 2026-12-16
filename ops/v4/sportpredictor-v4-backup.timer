@@ -1,0 +1,9 @@
+[Unit]
+Description=Back up SportPredictor V4 from the Home Lab every six hours
+
+[Timer]
+OnCalendar=*-*-* 02,08,14,20:32:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

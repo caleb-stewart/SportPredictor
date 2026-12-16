@@ -1,0 +1,8 @@
+[Unit]
+Description=Verify off-host copies of private V4 results
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.local/share/sportpredictor/v4-backup/backup.sh
+TimeoutStartSec=15min
