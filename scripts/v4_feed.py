@@ -320,20 +320,61 @@ def recent_players(rows, known, cooldowns, client, errors):
     return records
 
 
+def app_picks(db):
+    """Only current WHL ensemble picks for unscored, future games. IDs in records are local."""
+    from sqlalchemy import text
+
+    from services.predictor import get_model_status
+
+    status = get_model_status(league_code="whl")
+    if not status.get("active"):
+        return []
+    sql = """
+    SELECT p.game_id, p.model_version, g.home_team_id, g.away_team_id,
+           MAX(p.prediction_date) AS predicted, g.scheduled_time_utc AS scheduled,
+           MIN(p.ensemble_home_team_probability)::float AS probability,
+           BOOL_AND(p.ensemble_predicted_winner_id=p.home_team_id) AS home_pick
+    FROM chl_prediction_records p JOIN chl_games g USING (league_id, game_id)
+    JOIN chl_teams h ON p.home_team_id=h.id AND h.league_id=g.league_id AND h.hockeytech_id=g.home_team_id
+    JOIN chl_teams a ON p.away_team_id=a.id AND a.league_id=g.league_id AND a.hockeytech_id=g.away_team_id
+    WHERE p.league_id=1 AND p.model_version=:version
+      AND g.scheduled_time_utc > now() AND g.scheduled_time_utc < now() + interval '36 hours'
+      AND g.home_goal_count IS NULL AND g.away_goal_count IS NULL
+      AND NOT COALESCE(g.provider_final,false) AND NOT COALESCE(g.provider_pending_final,false)
+    GROUP BY p.game_id,p.model_version,g.home_team_id,g.away_team_id,g.scheduled_time_utc
+    HAVING COUNT(p.prediction_date)=COUNT(*) AND MAX(p.prediction_date)<=now()
+      AND COUNT(p.ensemble_home_team_probability)=COUNT(*)
+      AND COUNT(DISTINCT p.ensemble_home_team_probability)=1
+      AND COUNT(p.ensemble_predicted_winner_id)=COUNT(*)
+      AND COUNT(DISTINCT p.ensemble_predicted_winner_id)=1
+      AND BOOL_AND(p.ensemble_predicted_winner_id IN (p.home_team_id,p.away_team_id))
+    """
+    return [dict(r) for r in db.execute(text(sql), {"version": status["model_version"]}).mappings()]
+
+
 def main():
     logging.disable(logging.CRITICAL)
     from sqlalchemy import text
+    from sqlalchemy.exc import SQLAlchemyError
 
     from db.session import SessionLocal
 
+    app_error = None
     with SessionLocal() as db:
         db.execute(text("SET TRANSACTION READ ONLY"))
         rows = [
             dict(r) for r in db.execute(text(SQL), {"through": dt.date.fromisoformat(sys.argv[1])}).mappings()
         ]
+        try:
+            app = app_picks(db)
+        except (SQLAlchemyError, OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
+            # The optional app comparison must not interrupt lineup collection.
+            app, app_error = [], type(exc).__name__
     cooldowns = json.loads(sys.argv[2])
     with httpx.Client(timeout=10) as client:
         observations, errors = observe(rows, cooldowns, client)
+        if app_error:
+            errors.append(["app", app_error])
         known = {int(i) for i in sys.argv[3].split() if i} if len(sys.argv) > 3 else set()
         records = recent_players(rows, known, cooldowns, client, errors) if len(sys.argv) > 3 else []
     print(
@@ -341,6 +382,7 @@ def main():
             {
                 "asof": dt.datetime.now(dt.UTC).isoformat(),
                 "games": rows,
+                "app": app,
                 "observations": observations,
                 "players": records,
                 "cooldowns": cooldowns,

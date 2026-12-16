@@ -20,6 +20,7 @@ import pandas as pd
 
 from scripts.archive_hockey_v4 import GOALIES, MONEYPUCK, Archive, atomic, team_file
 from scripts.compare_hockey_history import clean_games
+from scripts.season_trial import run_trial
 from scripts.shadow_hockey_v4 import evaluate, first_write, record, upcoming
 from scripts.v4_availability import compare, current_report, issue, refresh_nhl, store_players
 from scripts.v4_feed import retry_time
@@ -241,6 +242,14 @@ def run(root, through, payload, now):
         )
         injury = current_report(daily, league, day, dt.datetime.now(dt.UTC))
         info["injury_report_date"] = injury["date"] if injury else None
+        try:
+            study = run_trial(
+                daily, dest, model_dir, league, day, rows, history, payload.get("app", []), matched
+            )
+            if study is not None:
+                info["season_trial"] = study
+        except (KeyError, ValueError, TypeError, OSError, AttributeError, RuntimeError) as exc:
+            warnings.append([league, "season_trial", type(exc).__name__])
         info["player_games"] = len(list((daily / "players" / league).glob("*.json")))
         report["leagues"][league] = info
     report["both_leagues_ready_for_review"] = all(
