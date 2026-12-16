@@ -94,3 +94,60 @@ def test_player_updates_skip_saved_and_pending_then_back_off(monkeypatch):
     assert calls == [2]
     assert errors == [["nhl", 2, 429]]
     assert cooldowns["nhl"] == 8200
+
+
+def test_newly_final_box_waits_for_explicit_starter_then_recovers(monkeypatch):
+    from scripts.v4_feed import recent_players
+
+    clock = [1000]
+    monkeypatch.setattr("scripts.v4_feed.time.time", lambda: clock[0])
+    monkeypatch.setattr("scripts.v4_feed.time.sleep", lambda _: None)
+    game = {
+        **ROW,
+        "league_id": 4,
+        "provider_final": True,
+        "provider_pending_final": False,
+        "home_goal_count": 3,
+        "away_goal_count": 2,
+    }
+    data = {
+        "id": game["game_id"],
+        "gameDate": game["game_date"],
+        "gameState": "FINAL",
+        "playerByGameStats": {},
+    }
+    for side in ("home", "away"):
+        data[side + "Team"] = {
+            "id": game[side + "_team_id"],
+            "commonName": {"default": side},
+            "score": game[side + "_goal_count"],
+        }
+        players = [
+            {"name": {"default": "Test"}, "sweaterNumber": i, "playerId": i, "goals": 0, "assists": 0}
+            for i in range(1, 21)
+        ]
+        data["playerByGameStats"][side + "Team"] = {
+            "forwards": players[:12],
+            "defense": players[12:18],
+            "goalies": players[18:],
+        }
+    calls = []
+
+    def request(client, row):
+        calls.append(row["game_id"])
+        return data
+
+    monkeypatch.setattr("scripts.v4_feed.request_game", request)
+    cooldowns, errors = {}, []
+    for _ in range(2):
+        assert recent_players([game], set(), cooldowns, None, errors) == []
+    assert calls == [game["game_id"]]
+    assert errors == [["nhl", game["game_id"], "starter_pending"]]
+    for team in data["playerByGameStats"].values():
+        team["goalies"][0]["starter"] = False
+        team["goalies"][1]["starter"] = True
+    clock[0] += 3601
+    data["gameState"] = "OFF"
+    (box,) = recent_players([game], set(), cooldowns, None, errors)
+    assert [g["starter"] for g in box["home"]["goalies"]] == [False, True]
+    assert not cooldowns

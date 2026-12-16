@@ -184,6 +184,10 @@ def observe(rows, cooldowns, client):
     return observations, errors
 
 
+class StarterPending(ValueError):
+    """The score is final but the official starter fields are not complete."""
+
+
 def normalize(game, data):
     gid = game["game_id"]
     nhl = game["league_id"] == 4
@@ -212,6 +216,11 @@ def normalize(game, data):
             label = game.get(side + "_team")
         if tid != game[side + "_team_id"] or score != game[side + "_goal_count"]:
             raise ValueError("Team or result mismatch")
+        # NHL gameState=FINAL can precede publication of goalie starter flags.
+        # Never freeze an early box with all goalies marked as backups.
+        starter_key = "starter" if nhl else "start"
+        if any(g.get(starter_key) is None for g in lineup["goalies"]):
+            raise StarterPending("Missing starter marker")
         team = {"id": tid, "label": label, "skaters": [], "goalies": []}
         for group, players in (("skaters", skaters), ("goalies", lineup["goalies"])):
             for p in players:
@@ -231,6 +240,8 @@ def normalize(game, data):
                 team[group].append(item)
         if len(team["skaters"]) < 12 or not team["goalies"]:
             raise ValueError("Incomplete lineup")
+        if sum(g["starter"] for g in team["goalies"]) != 1:
+            raise StarterPending("Expected one starter per side")
         result[side] = team
     return result
 
@@ -298,6 +309,10 @@ def recent_players(rows, known, cooldowns, client, errors):
                 cooldowns[league] = time.time() + 1800
                 errors.append([league, gid, "transport"])
                 break
+            except StarterPending:
+                # Retry this box independently. Leave provider rate limits intact.
+                cooldowns[f"box-{league}-{gid}"] = time.time() + 3600
+                errors.append([league, gid, "starter_pending"])
             except (KeyError, ValueError, TypeError, AttributeError) as exc:
                 cooldowns[f"box-{league}-{gid}"] = time.time() + 21600
                 errors.append([league, gid, type(exc).__name__])
