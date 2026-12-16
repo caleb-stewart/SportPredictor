@@ -7,6 +7,7 @@ import datetime as dt
 import fcntl
 import gzip
 import hashlib
+import io
 import json
 import os
 import random
@@ -116,11 +117,16 @@ def season(archive, client, year, through):
     total = None
     seen = set()
     while total is None or len(rows) < total:
-        params = dict(
-            isGame="true", isAggregate="false", cayenneExp=expr, sort=sort, limit=100, start=len(rows)
-        )
+        params = {
+            "isGame": "true",
+            "isAggregate": "false",
+            "cayenneExp": expr,
+            "sort": sort,
+            "limit": 100,
+            "start": len(rows),
+        }
 
-        def validate(data):
+        def validate(data, total=total):
             payload = json.loads(data)
             page = payload["data"]
             if (
@@ -136,7 +142,7 @@ def season(archive, client, year, through):
                     or pair[0] // 10000 != year * 100 + 2
                     or row["homeRoad"] not in ("H", "R")
                     or row["gamesStarted"] not in (0, 1)
-                    or min(row["shotsAgainst"],row["saves"],row["goalsAgainst"]) < 0
+                    or min(row["shotsAgainst"], row["saves"], row["goalsAgainst"]) < 0
                     or dt.date.fromisoformat(row["gameDate"]) > through
                 ):
                     raise ValueError(f"Invalid goalie record {pair}")
@@ -146,6 +152,22 @@ def season(archive, client, year, through):
         page, total = archive.fetch(client, GOALIES, params, validate)
         rows.extend(page)
     return rows
+
+
+def team_file(data):
+    # The listed MoneyPuck team export uses unquoted, comma-separated fields.
+    stream = io.BytesIO(data)
+    header = stream.readline().strip().split(b",")
+    if not {b"gameId", b"home_or_away", b"situation", b"xGoalsFor", b"xGoalsAgainst"} <= set(header):
+        raise ValueError("Invalid MoneyPuck.com team file")
+    count = 0
+    for line in stream:
+        if line.count(b",") != len(header) - 1:
+            raise ValueError("Incomplete MoneyPuck.com record")
+        count += 1
+    if not count or count % 10:
+        raise ValueError("Expected five situations per side in MoneyPuck.com download")
+    return data
 
 
 def main():
@@ -171,15 +193,7 @@ def main():
                 atomic(path, gzip.compress(json.dumps(rows, sort_keys=True).encode(), mtime=0))
                 print(year, len(rows), "requests", archive.calls, "cached", archive.hits, flush=True)
         else:
-
-            def validate(data):
-                if b"xGoalsFor" not in data.split(b"\n", 1)[0] or not data.strip().endswith(
-                    tuple(str(i).encode() for i in range(10))
-                ):
-                    raise ValueError("Invalid MoneyPuck.com team file")
-                return data
-
-            data = archive.fetch(client, MONEYPUCK, None, validate)
+            data = archive.fetch(client, MONEYPUCK, None, team_file)
             atomic(output / "moneypuck.csv.gz", gzip.compress(data, compresslevel=3, mtime=0))
             print("MoneyPuck.com", len(data), "requests", archive.calls, "cached", archive.hits)
 
