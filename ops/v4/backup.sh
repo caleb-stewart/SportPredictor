@@ -21,8 +21,11 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 docker-ubuntu '
         sort -z | xargs -0 -r sha256sum
 ' > "$tmp"
 test -s "$tmp"
-rsync -a --checksum --exclude='*.part' --exclude='tmp*' --exclude='writer.lock' \
+# Never replace previously verified evidence with a changed server file.
+rsync -a --ignore-existing --exclude='*.part' --exclude='tmp*' --exclude='writer.lock' \
     docker-ubuntu:.local/share/sportpredictor/v4/{shadow,daily} "$root/"
+rsync -a --checksum --include='*/' --include='latest.json' --include='????-??-??.json' --include='cooldowns.json' \
+    --exclude='*' docker-ubuntu:.local/share/sportpredictor/v4/daily/ daily/
 sha256sum --check --quiet manifest-20261216.sha256
 sha256sum --check --quiet "$tmp"
 mv "$tmp" "backups/$stamp.sha256"
