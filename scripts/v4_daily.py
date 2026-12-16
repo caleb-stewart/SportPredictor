@@ -23,6 +23,7 @@ from scripts.compare_hockey_history import clean_games
 from scripts.shadow_hockey_v4 import evaluate, first_write, record, upcoming
 from scripts.v4_availability import compare, current_report, issue, refresh_nhl, store_players
 from scripts.v4_feed import retry_time
+from scripts.v4_review import checkpoint, model_digest
 from services.hockey_v4 import shot_quality, validated_goalies
 
 
@@ -226,11 +227,25 @@ def run(root, through, payload, now):
             )
         info.update(evaluate(rows, dest, league))
         info["lineup_games"] = len(list((daily / "lineups").glob(f"{league}-*")))
-        info["lineup_trial"] = compare(daily, rows, league)
+        model_sha = model_digest(model_dir)
+        matched = {}
+        info["lineup_trial"] = compare(daily, rows, league, eligible=matched, dest=dest, model_sha=model_sha)
+        info["lineup_review"] = checkpoint(
+            daily,
+            league,
+            matched,
+            asof=payload["asof"],
+            schedule=schedule,
+            code=report["code"],
+            model_sha=model_sha,
+        )
         injury = current_report(daily, league, day, dt.datetime.now(dt.UTC))
         info["injury_report_date"] = injury["date"] if injury else None
         info["player_games"] = len(list((daily / "players" / league).glob("*.json")))
         report["leagues"][league] = info
+    report["both_leagues_ready_for_review"] = all(
+        info["lineup_review"]["status"] == "ready_for_review" for info in report["leagues"].values()
+    )
     digest = preserve(daily / "reports", report)
     status = {**report, "asof": payload["asof"], "digest": digest}
     atomic(daily / "latest.json", encoded(status))

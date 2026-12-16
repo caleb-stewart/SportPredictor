@@ -7,6 +7,7 @@ import json
 import re
 
 from scripts.shadow_hockey_v4 import first_write
+from scripts.v4_review import matches_original
 from services.lineup_impact import identity, proposal
 
 WHL_TEAMS = dict(
@@ -111,14 +112,17 @@ def issue(daily, dest, observation):
     return first_write(output, trial)
 
 
-def compare(daily, rows, league):
+def compare(daily, rows, league, *, eligible=None, dest=None, model_sha=None):
     scores = {}
     games = {r["game_id"]: r for r in rows if r["league_id"] == {"nhl": 4, "whl": 1}[league]}
     result = {"issued": 0, "pending": 0, "excluded": 0, "settled": 0, "comparisons": scores}
     audit = result["starter_checks"] = {"matched": 0, "changed": 0, "unknown": 0}
-    for path in (daily / "comparisons").glob(f"{league}-*.json"):
+    for path in sorted((daily / "comparisons").glob(f"{league}-*.json")):
         trial = json.loads(path.read_text())
         result["issued"] += 1
+        if trial["league"] != league or path.name != f"{league}-{trial['game_id']}.json":
+            result["excluded"] += 1
+            continue
         game = games.get(trial["game_id"])
         if not game or not game["provider_final"] or game["provider_pending_final"]:
             result["pending"] += 1
@@ -150,6 +154,18 @@ def compare(daily, rows, league):
                 audit["unknown"] += 1
         p = trial["home_probability"]
         y = int(h > a)
+        if eligible is not None and "combined" in p:
+            if matches_original(trial, dest / path.name, model_sha):
+                eligible[trial["game_id"]] = {
+                    "game_id": trial["game_id"],
+                    "scheduled": trial["scheduled"],
+                    "issued": trial["issued"],
+                    "input_hash": trial["input_hash"],
+                    "home_probability": p,
+                    "home_win": y,
+                }
+            else:
+                result["unmatched_original"] = result.get("unmatched_original", 0) + 1
         for key, val in p.items():
             if key == "original":
                 continue

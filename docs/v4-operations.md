@@ -61,3 +61,28 @@ A WHL label expires after seven days. A null `injury_report_date` in the league 
 The frozen trial uses up to 12 previous team games from strictly earlier dates. Missing regulars dressed in at least half of them. Allow one quarter of their goals plus half-weighted assists per team game, capped at 0.35 goals per side. The goalie comparison requires 30 previous shots each. Use save rates with a 400-shot prior at .900 relative to each team's start-weighted rotation over 30 shots, capped at ±0.35 goals per side. Each goal of difference shifts the log odds by 0.60. These are hypotheses for prospective evaluation. Keep the original predictions and do not tune the rules using evaluation games.
 
 Read `leagues.<league>.lineup_trial` in the latest report. Each variant tracks its own paired game count, correct picks, original correct picks and summed change in Brier score. Divide by its game count for the average change. Negative favors the adjustment. Check pending and excluded games along with starter matches, changes and unknowns. Late switches remain in the evaluation. A shortage of eligible games or weak evidence should leave production unchanged.
+
+## 100-game review
+
+The `feature/lineup-100-game-review` worker checks both leagues on the existing ten-minute timer. Each league needs 100 distinct games with a confirmed final result and four probabilities saved before puck drop. The original V4 pick, the goalie adjustment, the skater adjustment and both adjustments must refer to the same game. Verify the original pick against its original timestamp, teams, model digest and probability. Exclude pending finals, tied scores, duplicate filenames, mismatched games and incomplete comparisons from the checkpoint. A late goalie change stays in the study. A newly final box without one explicit starter per side is retried after an hour for the separate starter audit.
+
+Read progress on the Home Lab with the following command.
+
+```bash
+cd ~/.local/share/sportpredictor/v4/daily/20261214
+python3 - <<'PY'
+import json
+from pathlib import Path
+data = json.loads(Path("latest.json").read_text())
+print(data["asof"], "both leagues ready", data["both_leagues_ready_for_review"])
+for league, info in data["leagues"].items():
+    review = info["lineup_review"]
+    print(league, review["eligible"], "of", review["target"], review["status"])
+    if "snapshot" in review:
+        print(review["snapshot"], review["scores"])
+PY
+```
+
+At the first run reaching 100, save the earliest 100 eligible games available in that run, ordered by scheduled UTC start then game ID. The private files `reviews/nhl-100.json` and `reviews/whl-100.json` are written once and backed up with the rest of the evidence. New games keep accumulating in the rolling report. If a later correction changes a frozen winner or invalidates a saved comparison, the status becomes `recheck_results` and the frozen file stays untouched.
+
+Wait for both league statuses to read `ready_for_review` before considering a model change. Compare accuracy, picks gained and lost against V4, Brier score and log loss on each identical set. Lower Brier score and log loss are better. Check coverage and starter changes as well. One hundred games is a review point. It does not establish that an improvement will persist. No model is promoted automatically.

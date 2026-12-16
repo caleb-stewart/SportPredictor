@@ -150,3 +150,45 @@ def test_no_fallback_to_stale_or_retracted_starters():
     obs[0]["roster"]["home"][0]["player"] = 999
     trial = proposal(PICK, obs, history, None, NOW)
     assert set(trial["home_probability"]) == {"original", "availability"}
+
+
+def test_review_only_counts_matched_final_pregame_pairs(tmp_path):
+    original = tmp_path / "shadow"
+    original.mkdir()
+    (tmp_path / "comparisons").mkdir()
+    history, obs = sample()
+    trial = proposal(PICK, obs, history, None, NOW)
+    path = tmp_path / "comparisons/nhl-31.json"
+    path.write_text(json.dumps(trial))
+    game = {
+        **PICK,
+        "league_id": 4,
+        "scheduled_time_utc": PICK["scheduled"],
+        "provider_final": True,
+        "provider_pending_final": False,
+        "home_goal_count": 3,
+        "away_goal_count": 2,
+    }
+
+    def eligible(row, sha="abc"):
+        records = {}
+        compare(tmp_path, [row], "nhl", eligible=records, dest=original, model_sha=sha)
+        return records
+
+    assert not eligible(game)
+    (original / path.name).write_text(json.dumps(PICK))
+    assert list(eligible(game)) == [31]
+    assert not eligible(game, "different")
+    assert not eligible({**game, "provider_pending_final": True})
+    assert not eligible({**game, "scheduled_time_utc": NOW.isoformat()})
+    assert not eligible({**game, "league_id": 1})
+    assert not eligible({**game, "home_goal_count": 2})
+    assert not eligible({**game, "home_team_id": 10})
+    (path.parent / "nhl-copy.json").write_text(path.read_text())
+    assert list(eligible(game)) == [31]
+    trial["home_probability"].pop("goalie")
+    path.write_text(json.dumps(trial))
+    assert not eligible(game)
+    trial["home_probability"].pop("combined")
+    path.write_text(json.dumps(trial))
+    assert not eligible(game)

@@ -103,3 +103,82 @@ def test_rolling_forecast_uses_yesterday_and_skips_unresolved_teams(tmp_path, mo
     assert rows == [today]
     assert kw["history"].game_id.tolist() == [3]
     assert kw["feature_date"] == dt.date(2026, 12, 15)
+
+
+def test_100_game_reviews_are_independent_and_immutable(tmp_path):
+    daily = tmp_path / "daily/20261214"
+    dest = tmp_path / "shadow/20261214"
+    dest.mkdir(parents=True)
+    comps = daily / "comparisons"
+    comps.mkdir(parents=True)
+    games = []
+
+    def add(league, gid):
+        row = {
+            **BASE,
+            "league_id": 4 if league == "nhl" else 1,
+            "game_id": gid,
+            "home_team_id": 2 * gid + 1,
+            "away_team_id": 2 * gid + 2,
+        }
+        games.append(row)
+        trial = {
+            **row,
+            "version": "lineup-1",
+            "league": league,
+            "scheduled": BASE["scheduled_time_utc"],
+            "issued": "2026-12-16T00:58:00Z",
+            "original_issued": "2026-12-15T16:00:00Z",
+            "roster_observed": "2026-12-16T00:55:00Z",
+            "model_sha256": "abc",
+            "input_hash": str(gid),
+            "teams": {
+                "home": {"team": row["home_team_id"], "starter": 20},
+                "away": {"team": row["away_team_id"], "starter": 30},
+            },
+            "home_probability": {"original": 0.4, "goalie": 0.5, "availability": 0.45, "combined": 0.6},
+        }
+        pick = {
+            **trial,
+            "issued": trial["original_issued"],
+            "challenger": "fixed",
+            "home_probability": {"baseline": 0.4, "fixed": 0.4},
+        }
+        path = f"{league}-{gid}.json"
+        first_write(dest / path, pick)
+        first_write(comps / path, trial)
+
+    for league in ("nhl", "whl"):
+        folder = tmp_path / "models/20261214" / league
+        folder.mkdir(parents=True)
+        (folder / "sha256.txt").write_text("abc  private.joblib\n")
+        for gid in range(99):
+            add(league, gid)
+
+    def check():
+        return run(tmp_path, CUTOFF, feed(*games), NOW)
+
+    first = check()
+    assert not first["both_leagues_ready_for_review"]
+    assert first["leagues"]["whl"]["lineup_review"]["remaining"] == 1
+    assert not (daily / "reviews").exists()
+    add("nhl", 100)
+    add("nhl", 99)
+    second = check()
+    assert not second["both_leagues_ready_for_review"]
+    nhl = second["leagues"]["nhl"]["lineup_review"]
+    assert nhl["status"] == "ready_for_review" and nhl["eligible"] == 101
+    assert nhl["scores"]["combined"]["gained"] == 100
+    assert nhl["scores"]["original"]["accuracy"] == 0
+    assert nhl["scores"]["combined"]["brier"] == pytest.approx(0.16)
+    assert nhl["scores"]["combined"]["log_loss"] < nhl["scores"]["original"]["log_loss"]
+    path = daily / nhl["snapshot"]
+    frozen = path.read_bytes()
+    assert [g["game_id"] for g in json.loads(frozen)["games"]] == list(range(100))
+    add("whl", 99)
+    assert check()["both_leagues_ready_for_review"]
+    games[0]["home_goal_count"] = 0
+    corrected = check()
+    assert not corrected["both_leagues_ready_for_review"]
+    assert corrected["leagues"]["nhl"]["lineup_review"]["status"] == "recheck_results"
+    assert path.read_bytes() == frozen
