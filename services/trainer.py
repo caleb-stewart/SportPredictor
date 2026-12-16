@@ -338,6 +338,37 @@ def train_model_package(config: TrainerConfig) -> tuple[dict[str, Any], int]:
     if config.export_dataset_path:
         export_dataset_csv(config.export_dataset_path, dataset)
 
+    bundle, metrics, _ = fit_stack(dataset, config)
+    gates = metrics["gates"]
+    version = bundle["model_version"]
+    should_promote = (not config.no_promote) and gates["all_passed"]
+    version_dir = save_model_artifacts(
+        output_root=config.output_root,
+        version=version,
+        bundle=bundle,
+        metrics=metrics,
+        should_promote=should_promote,
+    )
+
+    details: dict[str, Any] = {
+        "version": version,
+        "output_dir": str(version_dir),
+        "promoted": should_promote,
+        "model_family": bundle["model_family"],
+        "gates": gates,
+        "chosen_model": metrics["chosen_model"],
+    }
+    return details, (0 if gates["all_passed"] else 2)
+
+
+def fit_stack(
+    dataset: pd.DataFrame,
+    config: TrainerConfig,
+    *,
+    holdout_start: dt.date | None = None,
+    run_challengers: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any], np.ndarray]:
+    """Fit the production stack in memory without publishing any artifacts."""
     (
         anchor,
         x_by_k,
@@ -351,7 +382,9 @@ def train_model_package(config: TrainerConfig) -> tuple[dict[str, Any], int]:
     ) = prepare_stack_frames(dataset)
 
     split_idx = int(len(anchor) * 0.8)
-    if split_idx <= config.min_train_size:
+    if holdout_start is not None:
+        split_idx = int((anchor["game_date"] < pd.Timestamp(holdout_start)).sum())
+    if split_idx <= config.min_train_size or split_idx == len(anchor):
         raise RuntimeError("Insufficient rows for train/holdout split.")
 
     y_train = y[:split_idx]
@@ -385,6 +418,9 @@ def train_model_package(config: TrainerConfig) -> tuple[dict[str, Any], int]:
         holdout_probs = base_model.predict_proba(x_holdout)[:, 1]
         holdout_probs_by_k[k] = holdout_probs
         base_holdout_metrics[str(k)] = compute_metrics(y_holdout, holdout_probs).as_dict()
+
+        if not run_challengers:
+            continue
 
         challenger = HistGradientBoostingClassifier(
             learning_rate=0.05,
@@ -622,24 +658,7 @@ def train_model_package(config: TrainerConfig) -> tuple[dict[str, Any], int]:
         "gates": gates,
     }
 
-    should_promote = (not config.no_promote) and gates["all_passed"]
-    version_dir = save_model_artifacts(
-        output_root=config.output_root,
-        version=version,
-        bundle=bundle,
-        metrics=metrics,
-        should_promote=should_promote,
-    )
-
-    details: dict[str, Any] = {
-        "version": version,
-        "output_dir": str(version_dir),
-        "promoted": should_promote,
-        "model_family": bundle["model_family"],
-        "gates": gates,
-        "chosen_model": metrics["chosen_model"],
-    }
-    return details, (0 if gates["all_passed"] else 2)
+    return bundle, metrics, chosen_holdout_probs
 
 
 def parse_args() -> argparse.Namespace:
