@@ -21,6 +21,7 @@ import pandas as pd
 from scripts.archive_hockey_v4 import GOALIES, MONEYPUCK, Archive, atomic, team_file
 from scripts.compare_hockey_history import clean_games
 from scripts.shadow_hockey_v4 import evaluate, first_write, record, upcoming
+from scripts.v4_availability import compare, current_report, issue, refresh_nhl, store_players
 from scripts.v4_feed import retry_time
 from services.hockey_v4 import shot_quality, validated_goalies
 
@@ -159,6 +160,7 @@ def run(root, through, payload, now):
     cooldowns = payload["cooldowns"]
     warnings = payload["lineup_errors"]
     atomic(daily / "cooldowns.json", encoded(cooldowns))
+    store_players(daily, payload.get("players", []))
     for item in payload["observations"]:
         observed = dt.datetime.fromisoformat(item["observed"])
         if observed >= dt.datetime.fromisoformat(item["scheduled"]) or observed > now:
@@ -166,6 +168,14 @@ def run(root, through, payload, now):
         directory = daily / "lineups" / f"{item['league']}-{item['game_id']}"
         directory.mkdir(parents=True, exist_ok=True)
         first_write(directory / (observed.strftime("%Y%m%dT%H%M%S%fZ") + ".json"), item)
+    if any(o["league"] == "nhl" for o in payload["observations"]):
+        refresh_nhl(daily, day, now, cooldowns, warnings)
+        atomic(daily / "cooldowns.json", encoded(cooldowns))
+    for item in payload["observations"]:
+        try:
+            issue(daily, dest, item)
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            warnings.append([item["league"], item["game_id"], type(exc).__name__])
     report = {
         "day": str(day),
         "schedule": schedule,
@@ -216,6 +226,10 @@ def run(root, through, payload, now):
             )
         info.update(evaluate(rows, dest, league))
         info["lineup_games"] = len(list((daily / "lineups").glob(f"{league}-*")))
+        info["lineup_trial"] = compare(daily, rows, league)
+        injury = current_report(daily, league, day, dt.datetime.now(dt.UTC))
+        info["injury_report_date"] = injury["date"] if injury else None
+        info["player_games"] = len(list((daily / "players" / league).glob("*.json")))
         report["leagues"][league] = info
     digest = preserve(daily / "reports", report)
     status = {**report, "asof": payload["asof"], "digest": digest}

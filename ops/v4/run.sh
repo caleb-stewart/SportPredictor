@@ -14,8 +14,10 @@ cooldowns='{}'
 if [[ -f "$daily/cooldowns.json" ]]; then
     cooldowns=$(cat "$daily/cooldowns.json")
 fi
+mkdir -p "$daily/players"
+known=$(find "$daily/players" -type f -name '[0-9]*.json' -printf '%f\n' | sed 's/\.json$//')
 # Keep the export private and refuse to proceed on a failed database read.
-sudo -n docker compose exec -T api python - "$through" "$cooldowns" < "$release/scripts/v4_feed.py" |
+sudo -n docker compose exec -T api python - "$through" "$cooldowns" "$known" < "$release/scripts/v4_feed.py" |
     sudo -n docker run --rm -i --user "$(id -u):$(id -g)" \
         --memory=2g --cpus=1 --read-only --cap-drop ALL --security-opt no-new-privileges \
         --tmpfs /tmp:rw,nosuid,nodev,size=128m -w /worker \

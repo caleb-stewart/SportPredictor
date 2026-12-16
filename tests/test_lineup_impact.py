@@ -95,3 +95,58 @@ def test_settlement_matches_same_games(tmp_path):
     assert report["settled"] == 1
     assert report["comparisons"]["combined"]["correct"] == 1
     assert report["comparisons"]["combined"]["original_correct"] == 0
+
+
+def test_final_boxscores_audit_changes_without_dropping_games(tmp_path):
+    history, obs = sample()
+    trial = proposal(PICK, obs, history, None, NOW)
+    (tmp_path / "comparisons").mkdir()
+    (tmp_path / "comparisons/nhl-31.json").write_text(json.dumps(trial))
+    game = {
+        **PICK,
+        "league_id": 4,
+        "scheduled_time_utc": PICK["scheduled"],
+        "provider_final": True,
+        "provider_pending_final": True,
+        "home_goal_count": 2,
+        "away_goal_count": 4,
+    }
+    assert compare(tmp_path, [game], "nhl")["pending"] == 1
+    game["provider_pending_final"] = False
+    assert compare(tmp_path, [game], "nhl")["starter_checks"]["unknown"] == 2
+    (tmp_path / "players/nhl").mkdir(parents=True)
+    actual = {**history[0], "game_date": PICK["game_date"], "game_id": 31}
+    actual["away"]["goalies"][0]["id"] = 999
+    (tmp_path / "players/nhl/31.json").write_text(json.dumps(actual))
+    report = compare(tmp_path, [game], "nhl")
+    assert report["starter_checks"] == {"matched": 1, "changed": 1, "unknown": 0}
+    assert report["settled"] == 1
+    assert compare(tmp_path, [{**game, "away_team_id": 99}], "nhl")["excluded"] == 1
+
+
+def test_weekly_report_ignores_returns_and_expires(tmp_path):
+    from scripts.v4_availability import WHL_TEAMS, current_report, weekly_report
+
+    text = "WHL Weekly Report\nDecember 8, 2026\nBrandon   Injury  #1 Alex Test, F\n                  Return  #2 Brian Test, F\n"
+    text += "\n".join(name + "   Nothing to Report" for name in list(WHL_TEAMS)[1:])
+    report = weekly_report(text, "https://media.chl.ca/file.pdf", NOW)
+    assert report["teams"]["201"] == ["a test"]
+    folder = tmp_path / "injuries/whl"
+    folder.mkdir(parents=True)
+    (folder / "initial.json").write_text(json.dumps(report))
+    day = dt.date.fromisoformat(PICK["game_date"])
+    assert current_report(tmp_path, "whl", day, NOW) == report
+    assert current_report(tmp_path, "whl", day, NOW - dt.timedelta(seconds=1)) is None
+    assert current_report(tmp_path, "whl", day + dt.timedelta(days=1), NOW) is None
+
+
+def test_no_fallback_to_stale_or_retracted_starters():
+    history, obs = sample()
+    earlier = {**obs[0], "observed": (NOW - dt.timedelta(minutes=11)).isoformat()}
+    assert proposal(PICK, [earlier], history, None, NOW) is None
+    updated = sample()[1][0]
+    updated["roster"]["home"][0]["starter"] = False
+    assert proposal(PICK, [{**obs[0], "observed": PICK["issued"]}, updated], history, None, NOW) is None
+    obs[0]["roster"]["home"][0]["player"] = 999
+    trial = proposal(PICK, obs, history, None, NOW)
+    assert set(trial["home_probability"]) == {"original", "availability"}

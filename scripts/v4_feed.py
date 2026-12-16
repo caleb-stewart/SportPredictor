@@ -140,7 +140,11 @@ def observe(rows, cooldowns, client):
                     "key": hockeytech_api_key_for_league("whl"),
                 }
                 data = client.get(settings.hockeytech_base_url, params=params).raise_for_status().json()
-                roster = whl_lineup(row, data["GC"]["Gamesummary"])
+                summary = data["GC"]["Gamesummary"]
+                if str(summary["meta"]["started"]) != "0":
+                    time.sleep(1)
+                    continue
+                roster = whl_lineup(row, summary)
             else:
                 game = (
                     client.get(f"https://api-web.nhle.com/v1/gamecenter/{gid}/play-by-play")
@@ -180,6 +184,127 @@ def observe(rows, cooldowns, client):
     return observations, errors
 
 
+def normalize(game, data):
+    gid = game["game_id"]
+    nhl = game["league_id"] == 4
+    meta = data if nhl else data["meta"]
+    date = meta["gameDate" if nhl else "date_played"]
+    final = meta["gameState"] in ("FINAL", "OFF") if nhl else str(meta["final"]) == "1"
+    if int(meta["id"]) != gid or date != game["game_date"] or not final:
+        raise ValueError("Unconfirmed result")
+    result = {
+        "game_id": gid,
+        "game_date": date,
+        "league": "nhl" if nhl else "whl",
+        "retrieved": dt.datetime.now(dt.UTC).isoformat(),
+    }
+    for side, whl in (("home", "home"), ("away", "visiting")):
+        if nhl:
+            team = meta[side + "Team"]
+            tid, score = team["id"], team["score"]
+            lineup = data["playerByGameStats"][side + "Team"]
+            skaters = lineup["forwards"] + lineup["defense"]
+            label = team["commonName"]["default"]
+        else:
+            tid, score = int(meta[whl + "_team"]), int(meta[whl + "_goal_count"])
+            lineup = data[("home" if side == "home" else "visitor") + "_team_lineup"]
+            skaters = lineup["players"]
+            label = game.get(side + "_team")
+        if tid != game[side + "_team_id"] or score != game[side + "_goal_count"]:
+            raise ValueError("Team or result mismatch")
+        team = {"id": tid, "label": label, "skaters": [], "goalies": []}
+        for group, players in (("skaters", skaters), ("goalies", lineup["goalies"])):
+            for p in players:
+                item = {
+                    "id": int(p["playerId" if nhl else "player_id"]),
+                    "jersey": int(p["sweaterNumber" if nhl else "jersey_number"]),
+                    "name": p["name"]["default"] if nhl else p["first_name"] + " " + p["last_name"],
+                }
+                if group == "goalies":
+                    item.update(
+                        starter=p["starter"] is True if nhl else str(p["start"]) == "1",
+                        shots=int(p.get("shotsAgainst" if nhl else "shots_against") or 0),
+                        saves=int(p.get("saves") or 0),
+                    )
+                else:
+                    item.update(goals=int(p["goals"]), assists=int(p["assists"]))
+                team[group].append(item)
+        if len(team["skaters"]) < 12 or not team["goalies"]:
+            raise ValueError("Incomplete lineup")
+        result[side] = team
+    return result
+
+
+def request_game(client, game):
+    gid = int(game["game_id"])
+    if game["league_id"] == 4:
+        return client.get(f"https://api-web.nhle.com/v1/gamecenter/{gid}/boxscore").raise_for_status().json()
+    from core.config import settings
+    from services.data_backend import hockeytech_api_key_for_league
+
+    params = {
+        "client_code": "whl",
+        "lang_code": "en",
+        "fmt": "json",
+        "feed": "gc",
+        "tab": "gamesummary",
+        "game_id": gid,
+        "key": hockeytech_api_key_for_league("whl"),
+    }
+    return (
+        client.get(settings.hockeytech_base_url, params=params).raise_for_status().json()["GC"]["Gamesummary"]
+    )
+
+
+def recent_players(rows, known, cooldowns, client, errors):
+    records = []
+    for key in list(cooldowns):
+        if key.startswith("box-") and cooldowns[key] <= time.time():
+            del cooldowns[key]
+    # Fill a small batch from newest confirmed results for each league.
+    for league_id, league in [(1, "whl"), (4, "nhl")]:
+        if cooldowns.get(league, 0) > time.time():
+            continue
+        games = [
+            r
+            for r in reversed(rows)
+            if r["league_id"] == league_id
+            and r["provider_final"]
+            and not r["provider_pending_final"]
+            and r["game_id"] not in known
+            and f"box-{league}-{r['game_id']}" not in cooldowns
+            and r["home_goal_count"] is not None
+            and r["away_goal_count"] is not None
+            and r["home_goal_count"] != r["away_goal_count"]
+        ]
+        for game in games[:4]:
+            gid = game["game_id"]
+            try:
+                game = {**game, "game_date": str(game["game_date"])}
+                records.append(normalize(game, request_game(client, game)))
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                if code == 404:
+                    cooldowns[f"box-{league}-{gid}"] = time.time() + 21600
+                    errors.append([league, gid, code])
+                    time.sleep(1)
+                    continue
+                cooldowns[league] = max(
+                    retry_time(exc.response), time.time() + (86400 if code in (401, 403) else 1800)
+                )
+                errors.append([league, gid, code])
+                break
+            except httpx.RequestError:
+                cooldowns[league] = time.time() + 1800
+                errors.append([league, gid, "transport"])
+                break
+            except (KeyError, ValueError, TypeError, AttributeError) as exc:
+                cooldowns[f"box-{league}-{gid}"] = time.time() + 21600
+                errors.append([league, gid, type(exc).__name__])
+            time.sleep(1)
+    return records
+
+
 def main():
     logging.disable(logging.CRITICAL)
     from sqlalchemy import text
@@ -194,12 +319,15 @@ def main():
     cooldowns = json.loads(sys.argv[2])
     with httpx.Client(timeout=10) as client:
         observations, errors = observe(rows, cooldowns, client)
+        known = {int(i) for i in sys.argv[3].split() if i} if len(sys.argv) > 3 else set()
+        records = recent_players(rows, known, cooldowns, client, errors) if len(sys.argv) > 3 else []
     print(
         json.dumps(
             {
                 "asof": dt.datetime.now(dt.UTC).isoformat(),
                 "games": rows,
                 "observations": observations,
+                "players": records,
                 "cooldowns": cooldowns,
                 "lineup_errors": errors,
             },

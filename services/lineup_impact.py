@@ -10,6 +10,7 @@ import re
 import unicodedata
 from collections import Counter, defaultdict
 from html import unescape
+from zoneinfo import ZoneInfo
 
 
 def clean(s):
@@ -25,9 +26,11 @@ def identity(s):
 
 def nhl_report(html, now):
     published = re.search(r'"datePublished"\s*:\s*"([^"]+)"', html)
+    if not published:
+        raise ValueError("Missing publication time")
     date = dt.datetime.fromisoformat(published[1])
-    if date > now:
-        raise ValueError("Future report")
+    if not date.tzinfo or date > now:
+        raise ValueError("Invalid publication time")
     teams = {}
     team = None
     for raw in re.findall(r"<p(?:\s[^>]*)?>(.*?)</p>", html, re.DOTALL | re.IGNORECASE):
@@ -44,7 +47,7 @@ def nhl_report(html, now):
     return {
         "source": "https://www.nhl.com/news/nhl-lineup-projections-2026-27-season",
         "observed": now.isoformat(),
-        "date": date.astimezone(dt.timezone(dt.timedelta(hours=-5))).date().isoformat(),
+        "date": date.astimezone(ZoneInfo("America/New_York")).date().isoformat(),
         "teams": teams,
     }
 

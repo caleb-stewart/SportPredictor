@@ -58,3 +58,39 @@ def test_whl_export_minimizes_fields_and_refuses_live_results():
     summary["meta"]["started"] = "1"
     with pytest.raises(ValueError):
         whl_lineup(ROW, summary)
+
+
+def test_player_updates_skip_saved_and_pending_then_back_off(monkeypatch):
+    import httpx
+
+    from scripts.v4_feed import recent_players
+
+    calls = []
+
+    def request(client, game):
+        calls.append(game["game_id"])
+        return httpx.Response(
+            429, request=httpx.Request("GET", "https://example.org"), headers={"retry-after": "7200"}
+        ).raise_for_status()
+
+    monkeypatch.setattr("scripts.v4_feed.request_game", request)
+    monkeypatch.setattr("scripts.v4_feed.time.time", lambda: 1000)
+    rows = [
+        {
+            **ROW,
+            "league_id": 4,
+            "game_id": n,
+            "provider_final": True,
+            "provider_pending_final": n == 4,
+            "home_goal_count": 2,
+            "away_goal_count": 1,
+        }
+        for n in range(5)
+    ]
+    cooldowns = {}
+    errors = []
+    for _ in range(2):
+        assert recent_players(rows, {3}, cooldowns, None, errors) == []
+    assert calls == [2]
+    assert errors == [["nhl", 2, 429]]
+    assert cooldowns["nhl"] == 8200
