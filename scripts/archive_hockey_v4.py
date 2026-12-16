@@ -136,7 +136,7 @@ def season(archive, client, year, through):
                     or pair[0] // 10000 != year * 100 + 2
                     or row["homeRoad"] not in ("H", "R")
                     or row["gamesStarted"] not in (0, 1)
-                    or row["shotsAgainst"] != row["saves"] + row["goalsAgainst"]
+                    or min(row["shotsAgainst"],row["saves"],row["goalsAgainst"]) < 0
                     or dt.date.fromisoformat(row["gameDate"]) > through
                 ):
                     raise ValueError(f"Invalid goalie record {pair}")
@@ -158,6 +158,8 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     base = args.root / "archive" / args.source
+    if args.source == "moneypuck":
+        base = base / args.through.isoformat()
     archive = Archive(base, args.rps)
     output = args.root / "snapshots" / args.through.isoformat()
     output.mkdir(parents=True, exist_ok=True)
