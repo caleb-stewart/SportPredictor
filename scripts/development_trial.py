@@ -7,8 +7,9 @@ import json
 import pandas as pd
 from scipy.special import expit, logit
 
+from scripts.paired_review import app_capture, review
 from scripts.player_trial import earlier_boxes
-from scripts.season_trial import same_fixture, summarize
+from scripts.season_trial import same_fixture
 from scripts.shadow_hockey_v4 import first_write, upcoming
 from services.offseason import checked_roster
 from services.player_development import rolling
@@ -174,6 +175,8 @@ def evaluate_pairs(folder, dest, league, rows, digest, methods):
             or None in (h, a)
             or h == a
             or not g["scheduled_time_utc"]
+            or path.name != f"{league}-{g['game_id']}.json"
+            or original["league"] != league
             or pick["league"] != league
             or pick["spec"] != digest
             or not same_fixture(pick, g)
@@ -189,12 +192,26 @@ def evaluate_pairs(folder, dest, league, rows, digest, methods):
         ):
             result["excluded"] += 1
             continue
+        app = app_capture(folder.parent / "season/app" / path.name, g) if league == "whl" else None
         pairs.append(
-            {"game_date": pd.Timestamp(g["game_date"]), "home_win": int(h > a), **pick["probabilities"]}
+            {
+                "game_id": g["game_id"],
+                "game_date": g["game_date"],
+                "scheduled": pick["scheduled"],
+                "home_goals": h,
+                "away_goals": a,
+                "home_win": int(h > a),
+                "app": app,
+                "original_issued": original["issued"],
+                "issued": pick["issued"],
+                "probabilities": pick["probabilities"],
+                "home_team_id": g["home_team_id"],
+                "away_team_id": g["away_team_id"],
+                "model_sha256": pick["model_sha256"],
+            }
         )
-    if pairs:
-        result["settled"] = len(pairs)
-        result["comparison"] = summarize(pd.DataFrame(pairs), "v4", methods)
+    result["settled"] = len(pairs)
+    result.update(review(folder, league, digest, pairs, methods))
     return result
 
 
