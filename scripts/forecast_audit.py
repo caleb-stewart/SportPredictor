@@ -82,12 +82,27 @@ def close_calls(frame, models):
     return groups
 
 
+def window_results(frame):
+    """Compare fits of the same feature family over the same complete sample."""
+    labels = ["full", "six", "three", "decay"]
+    if (
+        not np.isfinite(frame[labels]).all().all()
+        or not ((frame[labels] > 0) & (frame[labels] < 1)).all().all()
+    ):
+        raise ValueError("Invalid window forecasts")
+    return summarize(frame, "full", labels[1:])["scores"]
+
+
 def analyze(frame):
     names = ["season", "linked", "pool"]
+    if "poisson" in frame:
+        names.extend(["poisson", "goal_pool"])
     if "recent_age" in frame:
         names.extend(["recent_age", "recent_plain"])
     result = summarize(frame, "v4", names)
     result["simultaneous"] = simultaneous(frame, "v4", names)
+    if "full" in frame:
+        result["windows"] = window_results(frame)
     result["calibration"] = bins(frame)
     result["v4_subgroups"] = close_calls(frame, ["v4", *names])
     for tag, mask in (
@@ -140,6 +155,17 @@ def run(root, season_directory, strength, development, dest):
             season = read(season_directory / league / f"{split}.csv")
             linked = read(strength / f"{league}-{split}.csv.gz")
             data = pool(join(season[KEYS + ["v4", "season"]], linked, ["linked"]))
+            daily = root / "daily/20261214"
+            goals = read(daily / "goals/final" / f"{league}-{split}.csv.gz").rename(
+                columns={"pool": "goal_pool"}
+            )
+            data = join(data, goals, ["poisson", "goal_pool"])
+            kind = "season" if league == "whl" else "linked"
+            windows = read(daily / "windows/final" / f"{league}-{kind}-{split}.csv.gz").rename(
+                columns={"all": "full"}
+            )
+            data = join(data, windows, ["full", "three", "six", "decay"])
+            np.testing.assert_allclose(data.full, data[kind], rtol=0, atol=1e-10)
             if split == "evaluation":
                 v3 = read(root / "baseline" / f"{league}-picks.csv")
                 key = f"baseline/{league}-picks.csv"

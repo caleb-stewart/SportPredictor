@@ -56,3 +56,18 @@ def test_confidence_groups_are_fixed_by_v4():
     assert result["close"]["correct"]["linked"] == 1
     assert result["home"]["games"] == 2
     assert result["home"]["expected_home"]["v4"] == pytest.approx(0.75)
+
+
+def test_window_results_stay_on_full_sample_with_incomplete_v3():
+    data = pool(sample())
+    data["v3_current"] = data.v4
+    data.loc[:10, "v3_current"] = float("nan")
+    data["poisson"] = data["goal_pool"] = data.v4
+    data["full"] = data["three"] = data["six"] = data["decay"] = data.season
+    result = analyze(data)
+    assert result["windows"]["full"]["games"] == 80
+    assert result["vs_replayed_v3"]["scores"]["goal_pool"]["games"] == 69
+    assert "poisson" in result["simultaneous"]
+    data.loc[0, "decay"] = 1.2
+    with pytest.raises(ValueError, match="Invalid window"):
+        analyze(data)
