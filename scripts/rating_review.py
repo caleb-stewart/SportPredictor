@@ -73,6 +73,30 @@ def metrics(frame, labels):
     }
 
 
+def checkpoints(frame, labels):
+    """Describe changed winners on all games and consecutive complete 100-game blocks."""
+    if len(frame) < 100 or not frame.game_date.is_monotonic_increasing or not frame.index.is_unique:
+        raise ValueError("Need at least 100 unique games in date order")
+    truth = frame.home_win.to_numpy()[:, None]
+    hits = (frame[labels].to_numpy() >= 0.5) == truth
+    base = frame.v4.to_numpy()[:, None]
+    diff = hits.astype(int) - ((base >= 0.5) == truth)
+    close = (base >= 0.475) & (base <= 0.525)
+    blocks = diff[: len(frame) // 100 * 100].reshape(-1, 100, len(labels))
+    net = blocks.sum(axis=1)
+    median = np.median(np.abs(blocks).sum(axis=1), axis=0)
+    return {
+        name: {
+            "near": int(((diff[:, i] != 0) & close[:, 0]).sum()),
+            "median": float(median[i]),
+            "ahead": int((net[:, i] > 0).sum()),
+            "tied": int((net[:, i] == 0).sum()),
+            "behind": int((net[:, i] < 0).sum()),
+        }
+        for i, name in enumerate(labels)
+    }
+
+
 def walk(data, labels):
     pieces = []
     chosen = {}
@@ -106,7 +130,11 @@ def study(data, families):
     for key, (a, b) in {**PERIODS, "all": (2015, 2026), "later": (2022, 2026)}.items():
         part = data[data.year.between(a, b)]
         scores = metrics(part, labels)
-        result[key] = {"scores": scores, "intervals": simultaneous(part, "v4", labels[1:])}
+        result[key] = {
+            "scores": scores,
+            "intervals": simultaneous(part, "v4", labels[1:]),
+            "checkpoints": checkpoints(part, labels),
+        }
         if key == "screen":
             result["chosen"] = choose(scores)
             result["by_family"] = {

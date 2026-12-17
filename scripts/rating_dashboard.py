@@ -43,6 +43,7 @@ def payload(review, gap, shared=None):
 
             out[league][key] = {
                 "n": data["scores"]["v4"]["games"],
+                "blocks": data.get("checkpoints"),
                 "rows": {name: row(name, s) for name, s in data["scores"].items()},
             }
         for y, year in report["years"].items():

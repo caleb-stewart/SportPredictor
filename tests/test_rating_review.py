@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from scripts.rating_review import metrics, walk
+from scripts.rating_review import checkpoints, metrics, walk
 from scripts.train_hockey_v4 import scores
 
 
@@ -42,3 +42,18 @@ def test_model_choice_ignores_target_year_outcomes():
     second = walk(frame, ["v4", "other"])
     assert first["choices"]["2022"] == second["choices"]["2022"]
     assert first["scores"]["walk"]["correct"] > second["scores"]["walk"]["correct"]
+
+
+def test_checkpoints_count_close_changes_on_all_games_but_compare_only_complete_blocks():
+    data = panel()
+    data["v4"] = 0.525
+    data.loc[0, "v4"] = 0.53
+    data.loc[100:199, "other"] = 0.6
+    result = checkpoints(data, ["v4", "other"])
+    assert result["other"] == {"near": 70, "median": 25.0, "ahead": 1, "tied": 1, "behind": 0}
+    assert result["v4"]["tied"] == 2
+    data.loc[1, "v4"] = 0.526
+    assert checkpoints(data, ["other"])["other"]["near"] == 69
+    for bad in (data.iloc[::-1], data[:99], pd.concat([data, data.tail(1)])):
+        with pytest.raises(ValueError):
+            checkpoints(bad, ["other"])

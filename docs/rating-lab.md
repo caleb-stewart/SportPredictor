@@ -47,6 +47,12 @@ I chose the slower Elo support-vector machine for an exploratory private NHL tri
 
 The slower update is equivalent to K about 9.55. Changing only that value to 10 moved probabilities by 0.038 percentage points on average and flipped eight picks, all favorably. The result illustrates why the largest recent count is a fragile guide. Each interval resamples whole calendar weeks together for all methods 5,000 times, using the 95th percentile of the largest absolute deviation in that league and period. It does not cover unrecorded experiments, selecting periods or model development on previously inspected seasons.
 
+### What 100 games can tell us
+
+The primary changed 470 of 14,047 winners. In 467 of those games, V4 put the favorite at 52.5% or below. This includes all 73 recent changes. Among the 323 such close games in the recent period, V4 got 166 right and the trial model got 179. They agreed on all other 1,524 games. This cutoff describes the replay after examining the results. It is not a selection rule.
+
+Take consecutive non-overlapping groups of 100 in archive order from the start of the replay, dropping the last 47 games for this comparison. The median was three disagreements. The candidate beat V4 in 61 blocks, tied in 35 and lost in 44. Short checkpoints help spot operational problems but can easily miss a real difference or exaggerate it. The dashboard recalculates the grouping from the first game of each selected period.
+
 ### Why league accuracies differ
 
 Across the 12 replay seasons V4 put a favorite at 70% or higher in 941 of 14,047 NHL games and 2,411 of 8,184 WHL games. The favorites won 729 and 1,867 respectively, nearly identical rates. Using five fixed bins of favorite confidence, the distribution of games across bins contributes 5.38 percentage points and the within-bin win rates contribute −0.18 to the 5.20-point WHL advantage. Using logistic regression in both leagues gives 4.94 and 0.27 points. This symmetric decomposition averages the leagues' win rates to weight the differences in bin shares, and vice versa. It depends on the probabilities and bin definitions.

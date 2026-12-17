@@ -39,6 +39,7 @@ footer{padding:4px 0 32px}details p{margin-top:10px}
 <section class="hero" id="totals" aria-live="polite"></section>
 <div class="grid"><section class="pad"><div class="tag" id="tag"></div><select aria-label="Selected model" id="model"></select><div id="chart" class="chart"></div><p class="sub">Net extra winners against V4 by season start year. The final season is partial.</p><div id="detail" class="notice"></div></section>
 <section class="pad"><h2>How often did V4 see a clear favorite?</h2><p class="sub">Share of games by the predicted winner’s probability</p><div class="legend"><span><i class="dot"></i>NHL</span><span><i class="dot blue"></i>WHL</span></div><div id="bands"></div><p id="gap" class="notice"></p></section></div>
+<section class="pad" id="checkpointPanel"><h2>How much can 100 games tell us?</h2><p id="checkpoint"></p><p class="sub">Blocks start at the beginning of the selected period and follow archive order. The close-call count includes the final partial block. The block comparison uses only complete sets of 100 games.</p></section>
 <section><div class="pad"><h2>Compare methods</h2><p class="sub" id="count"></p>
 <div class="controls"><label>Group<select id="family"><option value="focus">Key comparisons</option><option value="all">All configurations</option><option value="ratings">Ratings and form</option><option value="memory">Elo sensitivity</option><option value="estimators">Other algorithms</option><option value="context">NHL game context</option><option value="targets">Training targets</option></select></label>
 <label>Sort by<select id="sort"><option value="0">Most correct</option><option value="1">Lowest log loss</option><option value="2">Lowest Brier score</option></select></label>
@@ -88,6 +89,13 @@ function render(){
   const x=v[m],h=39*Math.abs(x)/max;
   return '<div class="year" title="'+y+' · '+sign(x)+' picks"><b class="'+(x>0?'up':x<0?'down':'none')+'">'+sign(x)+'</b><div class="stick"><i class="'+(x<0?'minus':'')+'" style="height:'+h+'px;top:'+(x<0?40:40-h)+'px"></i></div><span>’'+y.slice(2)+'</span></div>'}).join('');
  $('detail').textContent='Accuracy change '+sign(Number((100*delta/n).toFixed(2)))+' percentage points. The 95% range runs from '+interval(r)+' points. '+(r[5]<=0&&r[6]>=0?'It includes zero.':'Review fresh pregame evidence before acting.');
+ const blocks=league[key].blocks;
+ $('checkpointPanel').hidden=!blocks;
+ if(blocks){
+  const b=blocks[m],total=r[3]+r[4];
+  $('checkpoint').textContent=(total?num(b.near)+' of '+num(total)+' changed picks came in games where V4 gave the favorite at most 52.5%. ':'This model always picked the same winner as V4. ')+
+   'The median number of changed picks per 100 games was '+b.median+'. The selected model finished ahead in '+b.ahead+' blocks, tied in '+b.tied+' and fell behind in '+b.behind+'.';
+ }
  const gap=D.gap[key],diff=gap.difference.v4;
  $('bands').innerHTML=gap.nhl.v4.map((a,i)=>{
  const b=gap.whl.v4[i];return '<div class="band"><span>'+['50–55%','55–60%','60–65%','65–70%','70%+'][i]+'</span><div><i style="width:'+a.share*200+'%"></i><i style="width:'+b.share*200+'%"></i></div><span>'+pct(a.share,1)+' / '+pct(b.share,1)+'</span></div>'}).join('');
