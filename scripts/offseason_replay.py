@@ -17,6 +17,7 @@ from scripts.compare_hockey_history import load_games, paired_interval
 from scripts.train_hockey_v4 import estimate, scores
 from services.hockey_v4 import features
 from services.offseason import POLICIES, adjust_home, checked_roster, replay_ratings
+from services.skater_value import scoring_box
 
 METHODS = [*POLICIES, "home", "home_fade10", "all_three"]
 
@@ -59,7 +60,7 @@ def validate_games(games):
             raise ValueError("Invalid team or totals")
 
 
-def rosters(root, league, games, source=None):
+def rosters(root, league, games, source=None, *, scoring=False):
     d = root / "daily/20261214"
     boxes = {}
     audit = Counter()
@@ -83,6 +84,10 @@ def rosters(root, league, games, source=None):
         sources[str(g.game_id)] = sha
         box = json.loads(raw)
         lineup, reason = checked_roster(g, box, league)
+        if lineup and scoring:
+            lineup = scoring_box(box)
+            if not lineup:
+                reason = "points"
         audit[reason] += 1
         if lineup:
             boxes[g.game_id] = lineup
