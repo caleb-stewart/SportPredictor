@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 
-def payload(review, gap):
+def payload(review, gap, shared=None):
     out = {"gap": gap}
     for league, report in review.items():
         labels = {k: tag for tag, family in report["families"].items() for k in family}
@@ -18,6 +18,14 @@ def payload(review, gap):
             "choice": report["chosen"],
             "years": {},
         }
+        if shared:
+            out[league]["transfer"] = {
+                key: {name: stats["correct"] for name, stats in shared[league][key]["scores"].items()}
+                for key in ("screen", "check", "recent")
+            }
+            for key, table in out[league]["transfer"].items():
+                if table["v4"] != report[key]["scores"]["v4"]["correct"]:
+                    raise ValueError("Unmatched transfer reference")
         for key in gap:
             data = report[key]
 
@@ -42,9 +50,13 @@ def payload(review, gap):
     return json.dumps(out, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
 
 
-def run(review, gap, dest):
+def run(review, gap, dest, shared=None):
     template = Path(__file__).with_name("templates") / "rating-lab.html"
-    data = payload(json.loads(review.read_bytes()), json.loads(gap.read_bytes()))
+    data = payload(
+        json.loads(review.read_bytes()),
+        json.loads(gap.read_bytes()),
+        json.loads(shared.read_bytes()) if shared else None,
+    )
     dest.write_text(template.read_text().replace("__RESULTS__", data))
 
 
@@ -53,5 +65,6 @@ if __name__ == "__main__":
     parser.add_argument("review", type=Path)
     parser.add_argument("gap", type=Path)
     parser.add_argument("dest", type=Path)
+    parser.add_argument("--shared", type=Path)
     args = parser.parse_args()
-    run(args.review, args.gap, args.dest)
+    run(args.review, args.gap, args.dest, args.shared)

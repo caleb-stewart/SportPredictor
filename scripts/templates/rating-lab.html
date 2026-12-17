@@ -46,6 +46,7 @@ footer{padding:4px 0 32px}details p{margin-top:10px}
 <div class="scroller" tabindex="0"><table><thead><tr><th>Model</th><th>Correct</th><th>Accuracy</th><th>Net picks</th><th>Gained</th><th>Lost</th><th>Log loss</th><th>Brier</th><th>95% range (pp)</th></tr></thead><tbody id="rows"></tbody></table></div>
 <div class="pad sub">Choose a model name to see its history above. The range estimates the change in accuracy in percentage points across all tested configurations in this league and period. Lower log loss and Brier scores indicate better probabilities.</div></section>
 <section class="pad"><h2>Would switching models each year help?</h2><p id="walk"></p></section>
+<section id="transfer"><div class="pad"><h2>Can one league teach the other?</h2><p class="sub">Separate follow-up test · Correct winners on the same games, using the same model inputs across each row. All methods retain league-specific home advantage and specialized statistics.</p></div><div class="scroller" tabindex="0"><table><thead><tr><th>Inputs</th><th>Fit separately</th><th>Shared slopes</th><th>Partial sharing</th><th>Shared schedule only</th></tr></thead><tbody id="sharing"></tbody></table></div><p class="pad sub">These 16 additional configurations per league use stronger regularization. Compare each result with “Fit separately” on its own row. The main screen and intervals above remain fixed.</p></section>
 <section class="pad"><details><summary>How to read the evidence</summary>
 <p>V4 is the private research reference. Its NHL version averages two parts logistic regression and one part boosted trees. WHL V4 uses logistic regression. Elo measures relative team strength. K controls the size of an update and retention controls how much carries into a new season. Standard V4 uses K 20 and 50% retention. Slow Elo uses K 9.55 and 50% retention.</p>
 <p>SVM means linear support-vector machine. Its probability uses a fixed logistic transformation. The primary NHL trial uses slow Elo with this classifier. Other settings are exploratory. The WHL season comparison was already being tracked privately. Neither trial can change a public pick.</p>
@@ -98,6 +99,14 @@ function render(){
  $('rows').innerHTML=['v4',...list].map(k=>{
  const a=rows[k],d=a[0]-base[0];
  return '<tr class="'+(k==='v4'?'ref':k===m?'picked':'')+'"><td>'+(k==='v4'?label(k):'<button data-name="'+k+'">'+label(k)+'</button>')+'</td><td>'+num(a[0])+'</td><td>'+pct(a[0]/n)+'</td><td class="'+(d>0?'up':d<0?'down':'none')+'">'+sign(d)+'</td><td>'+a[3]+'</td><td>'+a[4]+'</td><td>'+a[1].toFixed(5)+'</td><td>'+a[2].toFixed(5)+'</td><td>'+interval(a)+'</td></tr>'}).join('');
+ $('transfer').hidden=!league.transfer;
+ if(league.transfer){
+  const periods=key==='all'?['screen','check','recent']:key==='later'?['check','recent']:[key];
+  $('sharing').innerHTML=Object.entries({standard:'Standard',slow:'Elo K 10',linked:'Linked opponents',season:'Season model'}).map(([id,title])=>{
+    const cells=['separate','shared','partial','schedule'].map(s=>periods.reduce((a,p)=>a+league.transfer[p][id+'_'+s],0));
+    return '<tr><td>'+title+'</td>'+cells.map(v=>'<td>'+(v===Math.max(...cells)?'<b class="up">'+num(v)+'</b>':num(v))+'</td>').join('')+'</tr>';
+  }).join('');
+ }
  const w=league.walk.scores;
  $('walk').textContent='From 2022–23 onward, choosing the most accurate eligible model before each season using all prior replay results picked '+num(w.walk.correct)+' of '+num(w.walk.games)+' winners. Sticking with V4 picked '+num(w.v4.correct)+'. The yearly choice had to match or beat V4 accuracy and improve both probability scores on earlier games.';
 }
