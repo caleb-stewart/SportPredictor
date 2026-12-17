@@ -1,0 +1,11 @@
+[Unit]
+Description=SportPredictor bounded player history import
+After=docker.service network-online.target
+ConditionPathExists=!/home/caleb/.local/share/sportpredictor/v4/daily/20261214/history/complete.json
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/usr/bin/python3 /home/caleb/.local/share/sportpredictor/history-worker/current/scripts/player_backfill.py
+TimeoutStartSec=95s

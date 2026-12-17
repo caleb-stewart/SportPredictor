@@ -1,0 +1,9 @@
+[Unit]
+Description=Fill player archive between live pregame checks
+
+[Timer]
+OnCalendar=*-*-* *:*:00 UTC
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

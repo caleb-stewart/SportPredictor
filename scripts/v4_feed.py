@@ -267,7 +267,7 @@ def request_game(client, game):
     )
 
 
-def recent_players(rows, known, cooldowns, client, errors):
+def recent_players(rows, known, cooldowns, client, errors, *, limit=4, deadline=None):
     records = []
     for key in list(cooldowns):
         if key.startswith("box-") and cooldowns[key] <= time.time():
@@ -288,7 +288,9 @@ def recent_players(rows, known, cooldowns, client, errors):
             and r["away_goal_count"] is not None
             and r["home_goal_count"] != r["away_goal_count"]
         ]
-        for game in games[:4]:
+        for game in games[:limit]:
+            if deadline is not None and time.time() >= deadline:
+                return records
             gid = game["game_id"]
             try:
                 game = {**game, "game_date": str(game["game_date"])}
@@ -394,5 +396,17 @@ def main():
     )
 
 
+def historical_batch():
+    logging.disable(logging.CRITICAL)
+    rows, cooldowns, deadline = json.loads(sys.argv[2])
+    errors = []
+    with httpx.Client(timeout=8) as client:
+        records = recent_players(rows, set(), cooldowns, client, errors, limit=18, deadline=deadline)
+    print(json.dumps({"players": records, "errors": errors, "cooldowns": cooldowns}, allow_nan=False))
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--historical"]:
+        historical_batch()
+    else:
+        main()
