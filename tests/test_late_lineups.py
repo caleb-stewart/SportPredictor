@@ -46,14 +46,14 @@ def test_late_failure_persists_cooldown_and_does_not_replace_latest(tmp_path):
     daily = tmp_path / "daily/20261214"
     daily.mkdir(parents=True)
     (daily / "latest.json").write_text("{}")
-    payload = dict(
-        asof=now.isoformat(),
-        games=[{}],
-        late=["nhl-1"],
-        observations=[],
-        cooldowns={"nhl": 123},
-        lineup_errors=[["nhl", 1, 429]],
-    )
+    payload = {
+        "asof": now.isoformat(),
+        "games": [{}],
+        "late": ["nhl-1"],
+        "observations": [],
+        "cooldowns": {"nhl": 123},
+        "lineup_errors": [["nhl", 1, 429]],
+    }
     report = run(tmp_path, dt.date(2026, 12, 14), payload, now)
     assert report["issued"] == []
     assert json.loads((daily / "cooldowns.json").read_text()) == {"nhl": 123}
