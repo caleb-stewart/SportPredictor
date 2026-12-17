@@ -11,6 +11,7 @@ import time
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 
+WARMUP = {2019: 270, 2020: 273}
 WHL = {2021: 275, 2022: 279, 2023: 281, 2024: 285, 2025: 289}
 
 
@@ -52,7 +53,7 @@ def export_page(kind, year, start):
             "fmt": "json",
             "feed": "modulekit",
             "view": "skaters",
-            "season_id": WHL[year],
+            "season_id": (WARMUP | WHL)[year],
             "key": hockeytech_api_key_for_league("whl"),
         }
     else:
@@ -77,7 +78,7 @@ def export_page(kind, year, start):
     if kind == "whl":
         raw = payload["SiteKit"]["Skaters"]
         total = len(raw)
-        if int(payload["SiteKit"]["Parameters"]["season_id"]) != WHL[year]:
+        if int(payload["SiteKit"]["Parameters"]["season_id"]) != (WARMUP | WHL)[year]:
             raise ValueError("Unexpected skater season")
         raw = [p for p in raw if p["position"] != "G"]
         total = len(raw)
@@ -183,13 +184,13 @@ def request(root, kind, year, start):
             return page
 
 
-def collect(root):
+def collect(root, warmup=False):
     folder = root / "daily/20261214/development-sources"
     folder.mkdir(parents=True, exist_ok=True)
     with (root / ".development.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         for kind in ("whl", "bios", "realtime"):
-            for year in reversed(WHL):
+            for year in reversed(WARMUP if warmup else WHL):
                 if kind == "realtime" and year < 2023:
                     continue
                 seen = set()
@@ -221,5 +222,7 @@ if __name__ == "__main__":
     os.umask(0o077)
     if len(sys.argv) == 5 and sys.argv[1] == "--page":
         print(json.dumps(export_page(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]))))
+    elif sys.argv[1:] in ([], ["--warmup"]):
+        collect(Path.home() / ".local/share/sportpredictor/v4", warmup=bool(sys.argv[1:]))
     else:
-        collect(Path.home() / ".local/share/sportpredictor/v4")
+        raise SystemExit("Unexpected source selection")
