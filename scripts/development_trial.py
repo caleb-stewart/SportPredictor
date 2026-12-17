@@ -156,7 +156,7 @@ def evaluate(daily, dest, league, rows):
     return evaluate_pairs(daily / "development-trial", dest, league, rows, SPEC[league], methods)
 
 
-def evaluate_pairs(folder, dest, league, rows, digest, methods):
+def evaluate_pairs(folder, dest, league, rows, digest, methods, *, analysis=None):
     fixtures = {g["game_id"]: g for g in rows if g["league_id"] == {"whl": 1, "nhl": 4}[league]}
     result = {"issued": 0, "pending": 0, "excluded": 0, "settled": 0}
     pairs = []
@@ -212,6 +212,8 @@ def evaluate_pairs(folder, dest, league, rows, digest, methods):
         )
     result["settled"] = len(pairs)
     result.update(review(folder, league, digest, pairs, methods))
+    if analysis and pairs:
+        result["analysis"] = analysis(pairs, methods)
     return result
 
 

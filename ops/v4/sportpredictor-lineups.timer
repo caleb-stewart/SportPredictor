@@ -2,7 +2,7 @@
 Description=Check locally for unconfirmed hockey rosters two minutes before start
 
 [Timer]
-OnCalendar=*-*-* *:*:00 UTC
+OnCalendar=*-*-* *:*:10 UTC
 AccuracySec=2s
 
 [Install]

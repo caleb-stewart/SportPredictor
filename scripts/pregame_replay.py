@@ -13,7 +13,7 @@ from scripts.forecast_audit import KEYS, simultaneous
 from scripts.offseason_replay import verify
 from scripts.rating_lab import load, save
 from scripts.rating_review import metrics
-from services.pregame_models import LEVELS, close, fit, plans, predict
+from services.pregame_models import close, confidence, fit, plans, predict
 from services.pregame_strength import projections
 
 
@@ -32,38 +32,6 @@ def archives(root, league, games, manifest):
         manifest[str(paths[0].relative_to(root))] = hashlib.sha256(raw).hexdigest()
         boxes[gid] = json.loads(raw)
     return boxes
-
-
-def confidence(frame, name):
-    p = frame[name].to_numpy()
-    if not len(p) or not ((p > 0) & (p < 1)).all():
-        raise ValueError("Invalid probability sample")
-    q = np.maximum(p, 1 - p)
-    hits = (p >= 0.5) == frame.home_win.to_numpy()
-    ref = frame.v4.ge(0.5).eq(frame.home_win).to_numpy()
-
-    def summary(mask):
-        n = int(mask.sum())
-        out = {"games": n, "coverage": n / len(q)}
-        if n:
-            rate, avg = float(hits[mask].mean()), float(q[mask].mean())
-            out.update(
-                correct=int(hits[mask].sum()),
-                v4_correct=int(ref[mask].sum()),
-                accuracy=rate,
-                predicted=avg,
-                gap=rate - avg,
-                brier=float(np.mean((hits[mask] - q[mask]) ** 2)),
-            )
-        return out
-
-    bins = np.searchsorted(LEVELS, q, side="right")
-    return {
-        "all": summary(q >= 0.5),
-        "bands": [summary(bins == k) for k in range(4)],
-        "selected": [summary(q >= t) for t in LEVELS],
-        "skipped": [summary(q < t) for t in LEVELS],
-    }
 
 
 def report(frame, labels):

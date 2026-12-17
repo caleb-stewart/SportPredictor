@@ -18,7 +18,7 @@ import httpx
 import numpy as np
 import pandas as pd
 
-from scripts import development_trial, elo_trial, goal_trial, player_trial, strength_trial
+from scripts import development_trial, elo_trial, goal_trial, player_trial, pregame_trial, strength_trial
 from scripts.archive_hockey_v4 import GOALIES, MONEYPUCK, Archive, atomic, team_file
 from scripts.compare_hockey_history import clean_games
 from scripts.season_trial import run_trial
@@ -327,6 +327,20 @@ def run(root, through, payload, now):
                 ArithmeticError,
             ) as exc:
                 warnings.append([league, "goal_trial", type(exc).__name__])
+        try:
+            study = pregame_trial.run(daily, dest, model_dir, league, day, rows, history, missing, schedule)
+            if study is not None:
+                info["pregame_trial"] = study
+        except (
+            KeyError,
+            ValueError,
+            TypeError,
+            OSError,
+            AttributeError,
+            RuntimeError,
+            ArithmeticError,
+        ) as exc:
+            warnings.append([league, "pregame_trial", type(exc).__name__])
         info["player_games"] = len(list((daily / "players" / league).glob("*.json")))
         report["leagues"][league] = info
     report["both_leagues_ready_for_review"] = all(
