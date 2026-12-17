@@ -45,3 +45,14 @@ def test_weekly_uncertainty_is_paired_and_reproducible():
     many = simultaneous(data, "v4", ["linked", "same"])
     assert many["linked"] == one["linked"]
     assert many["same"]["low"] < 0 < many["same"]["high"]
+
+
+def test_confidence_groups_are_fixed_by_v4():
+    data = sample()
+    data.loc[:3, "v4"] = [0.45, 0.55, 0.7, 0.8]
+    result = analyze(pool(data))["v4_subgroups"]
+    assert result["close"]["games"] == 2
+    assert result["close"]["correct"]["v4"] == 2
+    assert result["close"]["correct"]["linked"] == 1
+    assert result["home"]["games"] == 2
+    assert result["home"]["expected_home"]["v4"] == pytest.approx(0.75)

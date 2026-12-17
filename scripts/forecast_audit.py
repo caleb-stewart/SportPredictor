@@ -69,6 +69,19 @@ def simultaneous(frame, reference, methods):
     }
 
 
+def close_calls(frame, models):
+    """Partition by V4 before evaluating the alternatives, keeping identical denominators."""
+    groups = {}
+    for name, mask in (("close", frame.v4.between(0.45, 0.55)), ("home", frame.v4.ge(0.70))):
+        group = frame[mask]
+        groups[name] = {"games": len(group), "correct": {}, "expected_home": {}}
+        for model in models:
+            groups[name]["correct"][model] = int(group[model].ge(0.5).eq(group.home_win).sum())
+            if len(group):
+                groups[name]["expected_home"][model] = float(group[model].mean())
+    return groups
+
+
 def analyze(frame):
     names = ["season", "linked", "pool"]
     if "recent_age" in frame:
@@ -76,6 +89,7 @@ def analyze(frame):
     result = summarize(frame, "v4", names)
     result["simultaneous"] = simultaneous(frame, "v4", names)
     result["calibration"] = bins(frame)
+    result["v4_subgroups"] = close_calls(frame, ["v4", *names])
     for tag, mask in (
         ("same", frame.agreement),
         ("different", ~frame.agreement),
@@ -98,6 +112,7 @@ def analyze(frame):
         common = frame.dropna(subset=["v3_current"])
         if len(common):
             result["vs_replayed_v3"] = summarize(common, "v3_current", ["v4", *names])
+            result["vs_replayed_v3"]["v4_subgroups"] = close_calls(common, ["v3_current", "v4", *names])
             result["vs_replayed_v3"]["simultaneous"] = simultaneous(common, "v3_current", ["v4", *names])
     return result
 

@@ -19,6 +19,16 @@ The [player trial](player-development.md) uses prior-season skater scoring and u
 
 These are exploratory results from 2025–26 and 2026–27 through December 14. Selecting games with pooled confidence at least 60% gave WHL accuracy of 68.7% on 683 games and NHL accuracy of 64.1% on 657. In the partial WHL season the same group fell to 97 of 172, or 56.4%. The subset percentages cannot replace all-game performance. Agreement alone does not establish confidence.
 
+V4 assigned the home side a 45–55% probability in 665 NHL games. Linked opponents picked 364 of those correctly against 348 for V4. This accounts for all 16 net additional winners. On the WHL's 236 close games, the season model picked 132 and the age-based lineup model picked 128 against 123 for V4. These groups explain the changes retrospectively. The cutoff was chosen after seeing results and should not be used to switch models.
+
+## Completed box scores
+
+On December 17 the Home Lab finished the original 7,095 regular-season box scores. The skater checks accepted 4,458 of 4,471 NHL and 2,594 of 2,624 WHL records. The first failed check was shots for 25 games, goals for eight and lineup for ten. Keep all 43 for inspection. No same-day identity conflicts appeared. Both leagues' final development predictions and model specifications matched the pilot byte for byte. The separate [offseason study](offseason-study.md) changed the NHL relative turnover result from 1,052 to 1,050 winners. The pilot is preserved.
+
+A [longer-history replay](earlier-player-seasons.md) now includes 2023–24 in both leagues. Adding that year to the rolling skater correction trained from 2024–25 left the NHL at 1,053 correct with V4 and 1,057 with the season model. The WHL dropped from 725 to 716 with V4 and from 727 to 725 with the season model. The two still earlier seasons did not meet the training coverage threshold at this checkpoint. Extra seasons can be archived and tested separately without forcing their inclusion in training.
+
+## Historical comparison
+
 The historical [V3 comparison](hockey-history-replay.md) has 15 fewer games per league due to the prior-game requirement. Linked NHL ratings scored 1,059 of 1,832 against 1,025 for the V3 replay. Its individual weekly interval barely cleared zero. The simultaneous 95% range across this table spans −0.16 to +3.87 percentage points. On 1,113 matched WHL games, rolling lineups with age scored 715 against the V3 replay's 710. Its simultaneous interval spans −1.44 to +2.64 points. The WHL app's actual picks require the separate prospective comparison.
 
 ## Uncertainty and scope
