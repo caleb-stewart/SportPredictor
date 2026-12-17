@@ -7,19 +7,19 @@ import os
 from pathlib import Path
 
 from scripts.compare_hockey_history import paired_interval
-from scripts.development_source import WHL, checked, digest
+from scripts.development_source import WARMUP, WHL, checked, digest
 from scripts.offseason_replay import metrics, rosters, validate_games, verify
 from scripts.player_replay import dataset
 from services.player_development import experiment, growth, newcomer_rate, player_check
 
 
-def load_reports(folder, league):
+def load_reports(folder, league, *, earlier=False):
     hashes = {}
     seasons = {}
     events = {}
     born = {}
     for kind in ["whl"] if league == "whl" else ["bios", "realtime"]:
-        for year in WHL:
+        for year in WARMUP | WHL if earlier else WHL:
             if kind == "realtime" and year < 2023:
                 continue
             rows = {}

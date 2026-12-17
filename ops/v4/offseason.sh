@@ -15,13 +15,17 @@ elif [[ ${1:-} == development ]]; then
     study=development
     module=scripts.development_replay
     shift
+elif [[ ${1:-} == earlier ]]; then
+    study=earlier-study
+    module=scripts.earlier_replay
+    shift
 fi
 target=final
 extra=()
 if [[ $# == 1 && $1 == pilot ]]; then
     target=pilot
     extra=(--inputs "/data/daily/20261214/$study/pilot-inputs.json")
-elif [[ $# != 0 || ! -f "$daily/history/complete.json" ]]; then
+elif [[ $# != 0 || ! -f "$daily/history/complete.json" || ( $study == earlier-study && ! -f "$daily/earlier/complete.json" ) ]]; then
     echo "Expected finished archive or explicit pilot" >&2
     exit 1
 fi

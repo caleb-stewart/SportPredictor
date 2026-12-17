@@ -60,7 +60,7 @@ def validate_games(games):
             raise ValueError("Invalid team or totals")
 
 
-def rosters(root, league, games, source=None, *, scoring=False):
+def rosters(root, league, games, source=None, *, scoring=False, earlier=False):
     d = root / "daily/20261214"
     boxes = {}
     audit = Counter()
@@ -68,9 +68,12 @@ def rosters(root, league, games, source=None, *, scoring=False):
     sources = {}
     names = defaultdict(set)
     appearances = Counter()
-    for g in games[games.year >= 2023].itertuples():
+    start = 2021 if earlier else 2023
+    for g in games[games.year >= start].itertuples():
         paths = [
-            p for kind in ["players", "history"] if (p := d / kind / league / f"{g.game_id}.json").exists()
+            p
+            for kind in (["earlier"] if g.year < 2023 else ["players", "history"])
+            if (p := d / kind / league / f"{g.game_id}.json").exists()
         ]
         if source is not None and str(g.game_id) not in source:
             continue
@@ -109,7 +112,7 @@ def rosters(root, league, games, source=None, *, scoring=False):
     if source is not None:
         if sources != source:
             raise ValueError("Box snapshot changed")
-        audit["missing"] = int((games.year >= 2023).sum()) - len(sources)
+        audit["missing"] = int((games.year >= start).sum()) - len(sources)
     identity = {
         "skater_ids": len(names),
         "surname_flags": sum(len(v) > 1 for v in names.values()),
