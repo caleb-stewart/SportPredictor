@@ -1,0 +1,10 @@
+[Unit]
+Description=Recalculate paired roster comparisons during the historical import
+
+[Timer]
+OnCalendar=*-*-* *:12,42:30 UTC
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

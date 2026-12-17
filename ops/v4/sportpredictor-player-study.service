@@ -1,0 +1,11 @@
+[Unit]
+Description=Evaluate archived player performance against frozen hockey forecasts
+After=docker.service
+ConditionPathExists=!/home/caleb/.local/share/sportpredictor/v4/daily/20261214/player-study/complete.json
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/history-worker/current/ops/v4/player-study.sh
+TimeoutStartSec=5min
