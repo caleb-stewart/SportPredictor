@@ -20,6 +20,7 @@ sudo -n docker run --rm --user "$(id -u):$(id -g)" --network none \
     -v "$daily:/data/daily/20261214:ro" -v "$daily/player-study:/data/daily/20261214/player-study" \
     --entrypoint python "$(cat "$release/IMAGE")" -m scripts.player_replay /data
 if "$finished"; then
+    "$release/ops/v4/offseason.sh"
     printf '{"commit":"%s"}\n' "$(cat "$release/COMMIT")" > "$daily/player-study/complete.part"
     mv "$daily/player-study/complete.part" "$daily/player-study/complete.json"
 fi
