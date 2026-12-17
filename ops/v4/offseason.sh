@@ -11,6 +11,10 @@ if [[ ${1:-} == skater-value ]]; then
     study=skater-value
     module=scripts.skater_value_replay
     shift
+elif [[ ${1:-} == development ]]; then
+    study=development
+    module=scripts.development_replay
+    shift
 fi
 target=final
 extra=()

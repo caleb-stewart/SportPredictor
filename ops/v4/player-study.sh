@@ -22,6 +22,7 @@ sudo -n docker run --rm --user "$(id -u):$(id -g)" --network none \
 if "$finished"; then
     "$release/ops/v4/offseason.sh"
     "$release/ops/v4/offseason.sh" skater-value
+    "$release/ops/v4/offseason.sh" development
     printf '{"commit":"%s"}\n' "$(cat "$release/COMMIT")" > "$daily/player-study/complete.part"
     mv "$daily/player-study/complete.part" "$daily/player-study/complete.json"
 fi
