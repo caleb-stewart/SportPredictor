@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hockey model lab · SportPredictor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:#eef2f4;color:#162e42;font-variant-numeric:tabular-nums}
+main,.bar{max-width:1160px;margin:auto;padding:0 26px}header{background:#0c273c;color:#fff;border-bottom:4px solid #38cab0}.bar{padding-block:28px}
+h1,h2,p{margin:0}h1{font-size:clamp(29px,4vw,44px);line-height:1.16;letter-spacing:-.04em;margin:12px 0 7px}
+h2{font-size:21px;letter-spacing:-.025em;line-height:1.24;margin-bottom:8px}p+p{margin-top:10px}
+small,.sub,footer{color:#506579;font-size:14px}.bar p{color:#c8dbe9}.kicker{font-weight:700;text-transform:uppercase;letter-spacing:.16em;font-size:12px;color:#7be5d4}
+.controls,nav,.tabs{display:flex;align-items:center;flex-wrap:wrap;gap:10px}nav{justify-content:space-between;margin-block:22px}
+button,select,input{font:inherit;padding:8px 12px;color:inherit;border:1px solid #b2c3ce;border-radius:7px;background:white;max-width:100%;min-width:0}
+button,select,summary{cursor:pointer}button{font-weight:650}button:hover{border-color:#007c6b}
+button[aria-pressed=true]{background:#006e60;border-color:#006e60;color:white}
+label{display:flex;align-items:center;gap:8px;font-weight:550;font-size:14px;min-width:0}
+section{border-radius:13px;border:1px solid #d8e1e8;background:white;overflow:hidden;margin-bottom:18px;min-width:0}
+.pad{padding:21px 23px}.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
+.hero{display:grid;grid-template-columns:1fr 1fr 1fr;background:#dcf1ec;border-color:#bcdfd7}
+.hero b{display:block;color:#005348;font-size:32px;letter-spacing:-.045em}.hero div{padding:18px 22px}.hero div+div{border-left:1px solid #bdded6}
+.up,a{color:#006d5c}.down{color:#a23b19}.none{color:#64748b}.tag{font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:700;color:#006d5c}
+.chart{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;margin:17px 0;min-height:121px}
+.year{display:grid;grid-template-rows:21px 80px 20px;text-align:center;font-size:12px;align-items:center}.stick{display:block;height:80px;position:relative;background:linear-gradient(#f3f6f9 49%,#c5d3dd 49% 51%,#f3f6f9 51%)}
+.stick i{position:absolute;left:15%;width:70%;background:#008674;border-radius:2px}.stick .minus{background:#cc633b}
+#model{width:100%;margin:8px 0 0;font-size:14px}.notice{background:#f5f8fa;border-radius:7px;padding:12px;margin-top:14px;font-size:14px}
+.scroller{overflow:auto;max-height:470px}table{border-collapse:separate;border-spacing:0;width:100%;white-space:nowrap;font-size:14px}
+th,td{text-align:right;border-top:1px solid #e1e8ed;padding:10px 13px}th{font-weight:600;background:#edf3f6;font-size:13px;position:sticky;top:0;z-index:1}
+td:first-child,th:first-child{text-align:left;padding-left:22px}tr.picked{background:#def3ee}tr.ref{background:#f1f6fa;font-weight:650}
+td button{border:0;background:none;padding:0;color:#12675e;font-size:14px;text-align:left;text-decoration:underline;text-underline-offset:3px}
+.controls{margin-top:14px}.controls label{font-size:13px}.controls input{width:160px}summary{font-weight:650}
+.legend{display:flex;gap:14px;margin-top:12px;font-size:13px}.dot{display:inline-block;width:10px;height:10px;border-radius:2px;background:#087c70;margin-right:5px}.blue{background:#385c95}
+.band{display:grid;grid-template-columns:65px 1fr 94px;gap:8px;font-size:13px;align-items:center;margin-top:12px}.band i{display:block;background:#087c70;height:9px;border-radius:2px;margin:3px 0}.band i+i{background:#385c95}.band span:last-child{text-align:right}
+footer{padding:4px 0 32px}details p{margin-top:10px}
+@media(max-width:800px){main,.bar{padding-inline:13px}.grid{grid-template-columns:1fr;gap:0}.hero{grid-template-columns:1fr}.hero div{padding:10px 16px}.hero div+div{border-left:none;border-top:1px solid #bdded6}.hero b{font-size:25px}.pad{padding:16px}label{max-width:100%}.controls label{justify-content:space-between;width:100%}.controls select,.controls input{width:66%}.chart{gap:2px}.year{font-size:10px}td:first-child,th:first-child{padding-left:12px}td button{white-space:normal;width:152px}nav{gap:14px}}
+</style></head>
+<body><header><div class="bar"><div class="kicker">SportPredictor &nbsp; / &nbsp; Research · 17 Dec 2026</div>
+<h1>What changed the hockey picks?</h1><p>12 seasons of pregame replays · Regular season through December 14, 2026</p></div></header>
+<main>
+<nav><div class="tabs"><button id="nhl" aria-pressed="true">NHL</button><button id="whl" aria-pressed="false">WHL</button></div>
+<label>Period<select id="span"><option value="recent">2025–26 and partial 2026–27</option><option value="all">All 12 seasons</option><option value="screen">2015–16 to 2021–22</option><option value="check">2022–23 to 2024–25</option><option value="later">2022–23 onward</option></select></label></nav>
+<section class="hero" id="totals" aria-live="polite"></section>
+<div class="grid"><section class="pad"><div class="tag" id="tag"></div><select aria-label="Selected model" id="model"></select><div id="chart" class="chart"></div><p class="sub">Net extra winners against V4 by season start year. The final season is partial.</p><div id="detail" class="notice"></div></section>
+<section class="pad"><h2>How often did V4 see a clear favorite?</h2><p class="sub">Share of games by the predicted winner’s probability</p><div class="legend"><span><i class="dot"></i>NHL</span><span><i class="dot blue"></i>WHL</span></div><div id="bands"></div><p id="gap" class="notice"></p></section></div>
+<section><div class="pad"><h2>Compare methods</h2><p class="sub" id="count"></p>
+<div class="controls"><label>Group<select id="family"><option value="focus">Key comparisons</option><option value="all">All configurations</option><option value="ratings">Ratings and form</option><option value="memory">Elo sensitivity</option><option value="estimators">Other algorithms</option><option value="context">NHL game context</option><option value="targets">Training targets</option></select></label>
+<label>Sort by<select id="sort"><option value="0">Most correct</option><option value="1">Lowest log loss</option><option value="2">Lowest Brier score</option></select></label>
+<label>Find<input id="find" type="search" placeholder="e.g. SVM"></label></div></div>
+<div class="scroller" tabindex="0"><table><thead><tr><th>Model</th><th>Correct</th><th>Accuracy</th><th>Net picks</th><th>Gained</th><th>Lost</th><th>Log loss</th><th>Brier</th><th>95% range (pp)</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="pad sub">Choose a model name to see its history above. The range estimates the change in accuracy in percentage points across all tested configurations in this league and period. Lower log loss and Brier scores indicate better probabilities.</div></section>
+<section class="pad"><h2>Would switching models each year help?</h2><p id="walk"></p></section>
+<section class="pad"><details><summary>How to read the evidence</summary>
+<p>V4 is the private research reference. Its NHL version averages two parts logistic regression and one part boosted trees. WHL V4 uses logistic regression. Elo measures relative team strength. K controls the size of an update and retention controls how much carries into a new season. Standard V4 uses K 20 and 50% retention. Slow Elo uses K 9.55 and 50% retention.</p>
+<p>SVM means linear support-vector machine. Its probability uses a fixed logistic transformation. The primary NHL trial uses slow Elo with this classifier. Other settings are exploratory. The WHL season comparison was already being tracked privately. Neither trial can change a public pick.</p>
+<p>The study refits before each season using earlier seasons. All methods score the same games. It draws 5,000 paired samples of calendar weeks and uses the largest absolute fluctuation across the models to form simultaneous 95% intervals. Earlier experimentation and revisions to historical data can still affect the results. Live pregame records provide the independent test.</p>
+<p>The confidence comparison uses five bins defined by V4. It splits the WHL minus NHL gap into a change from the distribution of games and a change from win rates within the bins. This description depends on the model and bin boundaries. It cannot establish a cause or an accuracy ceiling.</p></details></section>
+<footer>Official statistics provided by <a href="https://leaguestat.com">Western Hockey League</a>, powered by <a href="https://hockeytech.com">HockeyTech</a>. NHL inputs include NHL GameCenter and <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a>. Private research only.</footer>
+</main><script>
+const D=__RESULTS__;
+const $=k=>document.getElementById(k), num=x=>x.toLocaleString('en-US'), pct=(x,n=2)=>(100*x).toFixed(n)+'%', sign=x=>(x>0?'+':'')+x;
+const keys={nhl:'slow__svm',whl:'season'};
+let l='nhl',m=keys[l];
+const terms={v4:'Private V4',single:'Logistic',elo_raw:'Elo alone',elo_fit:'Calibrated Elo',no_elo:'Logistic without Elo',trees:'Boosted trees',blend:'2 to 1 blend',blend_no_elo:'Blend without Elo',trees_no_elo:'Trees without Elo',pair:'Head-to-head history',linked_pair:'Linked + head-to-head',season:'Season model',linked:'Linked opponents',trend:'Three-game trend',means:'Three-game mean',momentum:'Three-game mean + trend',slow:'Slow Elo',standard:'Standard inputs',svm:'SVM',qda:'Quadratic discriminant',lda:'Linear discriminant',sparse:'Sparse logistic',rbf:'Kernel approximation',ridge:'Ridge logistic',goal_margin:'Goal margin',forest:'Randomized trees',quadratic:'Polynomial logistic',spline:'Spline logistic',neural:'Neural network',logistic:'Logistic',replace_slow_win:'Slow Elo + logistic',uncertain:'Uncertainty-adjusted rating',team:'Team',credit:'Shot credit + special teams'};
+function label(k){
+ if(k==='blend'&&l==='nhl')return '2 to 1 blend (V4)';
+ if(k==='single'&&l==='whl')return 'Logistic (V4)';
+ if(terms[k])return terms[k];
+ if(k.includes('__'))return k.split('__').map(label).join(' · ');
+ if(k.includes('_target_'))return k.split('_target_').map(label).join(' → ');
+ const g=k.match(/^k(\d+)_r(\d+)$/);if(g)return 'K '+g[1]+' · '+g[2]+'% kept';
+ const [first,...rest]=k.split('_');
+ if(first==='replace')return 'Logistic + '+label(rest.join('_'));
+ return (terms[first]||first[0].toUpperCase()+first.slice(1))+' '+(terms[rest.join('_')]||rest.join(' '));
+}
+function selectLeague(k){
+ l=k;m=keys[k];$('family').value='focus';$('find').value='';
+ for(const a of ['nhl','whl'])$(a).setAttribute('aria-pressed',String(a===l));
+ $('family').querySelector('option[value=context]').disabled=l==='whl';
+ $('model').replaceChildren(...Object.keys(D[l].families).sort((a,b)=>label(a).localeCompare(label(b))).map(x=>new Option(label(x),x)));
+ render()
+}
+const interval=r=>r.length<7?'—':r[5].toFixed(2)+' to '+r[6].toFixed(2);
+function render(){
+ const key=$('span').value,league=D[l],{n,rows}=league[key],base=rows.v4,r=rows[m],delta=r[0]-base[0];
+ $('model').value=m;
+ $('tag').textContent=m===keys.nhl?'Primary NHL trial':m===keys.whl?'WHL season comparison':'Exploratory comparison';
+ $('totals').innerHTML='<div>V4 reference<b>'+pct(base[0]/n)+'</b>'+num(base[0])+' of '+num(n)+' '+l.toUpperCase()+' games</div><div>Selected model<b>'+pct(r[0]/n)+'</b>'+num(r[0])+' correct · '+sign(delta)+' picks</div><div>Changed winners<b>'+num(r[3]+r[4])+'</b>'+num(r[3])+' gained · '+num(r[4])+' lost</div>';
+ const max=Math.max(1,...Object.values(league.years).map(y=>Math.abs(y[m])));
+ $('chart').innerHTML=Object.entries(league.years).map(([y,v])=>{
+  const x=v[m],h=39*Math.abs(x)/max;
+  return '<div class="year" title="'+y+' · '+sign(x)+' picks"><b class="'+(x>0?'up':x<0?'down':'none')+'">'+sign(x)+'</b><div class="stick"><i class="'+(x<0?'minus':'')+'" style="height:'+h+'px;top:'+(x<0?40:40-h)+'px"></i></div><span>’'+y.slice(2)+'</span></div>'}).join('');
+ $('detail').textContent='Accuracy change '+sign(Number((100*delta/n).toFixed(2)))+' percentage points. The 95% range runs from '+interval(r)+' points. '+(r[5]<=0&&r[6]>=0?'It includes zero.':'Review fresh pregame evidence before acting.');
+ const gap=D.gap[key],diff=gap.difference.v4;
+ $('bands').innerHTML=gap.nhl.v4.map((a,i)=>{
+ const b=gap.whl.v4[i];return '<div class="band"><span>'+['50–55%','55–60%','60–65%','65–70%','70%+'][i]+'</span><div><i style="width:'+a.share*200+'%"></i><i style="width:'+b.share*200+'%"></i></div><span>'+pct(a.share,1)+' / '+pct(b.share,1)+'</span></div>'}).join('');
+ $('gap').textContent='The share of games in each confidence band accounts for '+(diff.mix*100).toFixed(2)+' points of the '+(diff.total*100).toFixed(2)+'-point WHL advantage. Win rates within bands account for '+sign(Number((diff.within*100).toFixed(2)))+' points.';
+ const focus=['single','no_elo','blend','trees','elo_raw','season','linked','standard__svm','linked__svm','k10_r50__svm',l==='nhl'?'slow__svm':'standard__qda',l==='nhl'?'k10_r75__logistic':'season__lda',league.choice,m];
+ const sort=Number($('sort').value),query=$('find').value.trim().toLowerCase(),filter=$('family').value;
+ const list=Object.keys(league.families).filter(k=>(filter==='all'||(filter==='focus'?focus.includes(k):league.families[k]===filter))&&(label(k)+' '+k).toLowerCase().includes(query)).sort((a,b)=>(sort===0?rows[b][0]-rows[a][0]:rows[a][sort]-rows[b][sort])||rows[a][1]-rows[b][1]);
+ $('count').textContent=list.length+' of '+Object.keys(league.families).length+' configurations shown. '+league.distinct+' have distinct forecasts beyond V4. Shared controls appear in multiple comparisons.';
+ $('rows').innerHTML=['v4',...list].map(k=>{
+ const a=rows[k],d=a[0]-base[0];
+ return '<tr class="'+(k==='v4'?'ref':k===m?'picked':'')+'"><td>'+(k==='v4'?label(k):'<button data-name="'+k+'">'+label(k)+'</button>')+'</td><td>'+num(a[0])+'</td><td>'+pct(a[0]/n)+'</td><td class="'+(d>0?'up':d<0?'down':'none')+'">'+sign(d)+'</td><td>'+a[3]+'</td><td>'+a[4]+'</td><td>'+a[1].toFixed(5)+'</td><td>'+a[2].toFixed(5)+'</td><td>'+interval(a)+'</td></tr>'}).join('');
+ const w=league.walk.scores;
+ $('walk').textContent='From 2022–23 onward, choosing the most accurate eligible model before each season using all prior replay results picked '+num(w.walk.correct)+' of '+num(w.walk.games)+' winners. Sticking with V4 picked '+num(w.v4.correct)+'. The yearly choice had to match or beat V4 accuracy and improve both probability scores on earlier games.';
+}
+for(const league of ['nhl','whl'])$(league).onclick=()=>selectLeague(league);
+for(const k of ['sort','span','family'])$(k).onchange=render;
+$('find').oninput=render;
+$('model').onchange=e=>{m=e.target.value;render()};
+$('rows').onclick=e=>{if(e.target.dataset.name){m=e.target.dataset.name;render();$('model').focus();$('totals').scrollIntoView()}};
+selectLeague(l);
+</script></body></html>
