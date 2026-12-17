@@ -47,3 +47,9 @@ root="$HOME/.local/share/sportpredictor/v4"
 (cd "$root" && sha256sum --check --quiet manifest-20261216.sha256)
 python -m scripts.goalie_replay "$root/models/20261214/nhl" "$root/research/rotation-replay"
 ```
+
+## Shot difficulty experiment
+
+The additional replay replaces prior save percentage with team expected goals against minus actual goals against on matched games. Use only validated MoneyPuck.com games with one goalie facing shots for that team and exact agreement with the NHL goalie on date, shots faced and goals allowed. This excludes split appearances and many empty-net situations. The team-level measure is an approximation. The match produced 35,329 usable team appearances. Weight by projected rotation and update only after each date. Use up to 50 matched games from the prior 365 days with a 400-shot prior toward zero goals saved above expectation.
+
+Against the same controlled logistic model, the change yielded 7,320 versus 7,305 correct in development, and 1,061 versus 1,056 across 1,847 later games. The paired weekly interval for the latter difference was −0.31 to +0.85 percentage points. Log loss improved from 0.67397 to 0.67362 overall but worsened in the partial 2026–27 season. Using both goalie terms yielded only 1,054 correct. Keep this as an offline experiment. Reproduce with `python -m scripts.goalie_quality "$root" "$root/research/quality-replay"` using the verified private archive.

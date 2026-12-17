@@ -54,3 +54,42 @@ def test_same_day_appearance_cannot_update_second_team():
     }
     frame = samples(games, records)
     assert frame[frame.game_id == 3].experience.tolist() == [25]
+
+
+def test_quality_requires_exclusive_shots_and_enters_next_date_only(tmp_path):
+    from scripts.goalie_quality import match_quality, quality_inputs
+
+    path = tmp_path / "shots.csv"
+    path.write_text(
+        "gameId,gameDate,situation,home_or_away,shotsOnGoalAgainst,xGoalsAgainst,goalsAgainst\n"
+        "1,20251001,all,HOME,30,3.7,3\n"
+        "2,20251002,all,HOME,30,3,3\n"
+        "3,20251003,all,HOME,30,3,3\n"
+        "4,20251004,all,HOME,30,3,3\n"
+    )
+    g = {
+        "playerId": 42,
+        "gameDate": "2025-10-01",
+        "shotsAgainst": 30,
+        "goalsAgainst": 3,
+        "saves": 27,
+        "homeRoad": "H",
+        "gamesStarted": 1,
+    }
+    records = {
+        1: [g],
+        2: [{**g, "gameDate": "2025-10-02", "goalsAgainst": 2}],
+        3: [{**g, "gameDate": "2025-10-03", "shotsAgainst": 29}],
+        4: [{**g, "gameDate": "2025-10-04"}, {**g, "playerId": 45, "gamesStarted": 0}],
+    }
+    matched = match_quality(path, {"quality": {gid: 1 for gid in records}, "goalies": records})
+    assert list(matched) == [(1, 42)]
+    games = pd.DataFrame(
+        [
+            {"game_id": i, "game_date": pd.Timestamp(2025, 10, i), "home_team_id": 1, "away_team_id": 2}
+            for i in (1, 2)
+        ]
+    )
+    y = quality_inputs(games, records, matched)
+    assert y.loc[1, "adjusted_save"] == 0
+    assert np.isclose(y.loc[2, "adjusted_save"], 0.7 / 430)
