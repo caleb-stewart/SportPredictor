@@ -8,6 +8,8 @@ from pathlib import Path
 import joblib
 import numpy as np
 import pandas as pd
+from scipy.optimize import minimize_scalar
+from scipy.special import expit, logit
 
 from scripts.compare_hockey_history import paired_interval
 from scripts.train_hockey_v4 import scores
@@ -45,6 +47,40 @@ def predictions(frame, summary):
             result[name] = fit.predict_proba(test[cols])[:, 1]
         out.append(result)
     return pd.concat(out), groups
+
+
+def calibrate(model_dir, summary):
+    # Fit only on earlier out-of-season V4 predictions. This uses the identity
+    # of the eventual starter as a stand-in for an announcement, never as a live feed.
+    change = (summary.actual - summary.original).where(summary.listed.eq(1)).unstack()
+    shift = 30 * (change.H - change.R)
+
+    def read(split):
+        frame = pd.read_csv(model_dir / f"{split}.csv", index_col="game_id", parse_dates=["game_date"])
+        frame["shift"] = shift
+        return frame.dropna(subset=["shift"])
+
+    train = read("development")
+    test = read("evaluation")
+    if train.year.max() >= test.year.min():
+        raise ValueError("Calibration overlaps evaluation")
+
+    def loss(weight):
+        x = logit(train.blend) + weight * train["shift"]
+        return np.mean(np.logaddexp(0, x) - train.home_win * x)
+
+    fitted = minimize_scalar(loss, bounds=(0, 1), method="bounded")
+    if not fitted.success:
+        raise ValueError("Starter calibration did not converge")
+    result = {"coefficient": float(fitted.x)}
+    for label, frame in (("development", train), ("evaluation", test)):
+        frame = frame.copy()
+        frame["adjusted"] = expit(logit(frame.blend) + fitted.x * frame["shift"])
+        result[label] = {
+            "scores": scores(frame, ["blend", "adjusted"]),
+            "paired": paired_interval(frame, "blend", "adjusted"),
+        }
+    return result
 
 
 def run(model_dir, dest):
@@ -91,6 +127,7 @@ def run(model_dir, dest):
             },
         }
         print(name, hit, {k: (v["correct"], round(v["log_loss"], 6)) for k, v in metrics.items()})
+    result["calibration"] = calibrate(model_dir, summary)
     dest.mkdir(parents=True, exist_ok=False)
     summary.to_csv(dest / "rotation.csv")
     picks.to_csv(dest / "picks.csv")
