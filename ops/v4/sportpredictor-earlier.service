@@ -1,0 +1,11 @@
+[Unit]
+Description=Archive 2021-23 hockey player history between live checks
+After=docker.service
+ConditionPathExists=!/home/caleb/.local/share/sportpredictor/v4/daily/20261214/earlier/complete.json
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/usr/bin/python3 /home/caleb/.local/share/sportpredictor/earlier-worker/current/scripts/player_backfill.py --earlier
+TimeoutStartSec=95s

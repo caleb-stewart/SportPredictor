@@ -1,0 +1,9 @@
+[Unit]
+Description=Fill earlier hockey seasons with bounded batches
+
+[Timer]
+OnCalendar=*-*-* *:*:27 UTC
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

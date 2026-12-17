@@ -7,10 +7,16 @@ import hashlib
 import json
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 BASE_SHA = "c61cf5e072fb5d73927d85bffd4a8e2ddb5281c032c50e513e9949b00c3d3342"
+EARLY = {
+    "games.csv": BASE_SHA,
+    "nhl-2021.csv": "342a471430961b94d3d2bb409087fa3a38a283b8b9ebb8606cba7db5fdf4d8ac",
+    "nhl-2022.csv": "93ac39746903de5738659ee0837b26dafdff173b04e4219813f554bc29d719fd",
+}
 LEAGUES = {1: "whl", 4: "nhl"}
 
 
@@ -32,14 +38,14 @@ def save(path, value, replace=False):
             temp.unlink()
 
 
-def select(rows, daily, cooldowns, now, failures=None):
+def select(rows, daily, cooldowns, now, failures=None, folder_name="history"):
     failures = failures or {}
     queue = []
     counts = {}
     for lid, league in LEAGUES.items():
         saved = {
             int(p.stem)
-            for folder in (daily / "players", daily / "history")
+            for folder in (daily / "players", daily / folder_name)
             for p in (folder / league).glob("*.json")
             if p.stem.isdecimal()
         }
@@ -58,14 +64,13 @@ def select(rows, daily, cooldowns, now, failures=None):
     return queue, counts
 
 
-def baseline(root):
-    source = root / "baseline/games.csv"
-    if hashlib.sha256(source.read_bytes()).hexdigest() != BASE_SHA:
+def read_schedule(source, expected, first, last):
+    if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
         raise ValueError("Unexpected baseline")
     rows = []
     with source.open() as f:
         for row in csv.DictReader(f):
-            if not "2023-07-01" <= row["game_date"] <= "2026-12-14":
+            if not first <= row["game_date"] <= last:
                 continue
             r = {
                 k: int(row[k])
@@ -85,11 +90,24 @@ def baseline(root):
     return sorted(rows, key=lambda r: (r["game_date"], r["game_id"]))
 
 
-def run(root):
+def baseline(root, earlier=False):
+    directory = root / "baseline"
+    if not earlier:
+        return read_schedule(directory / "games.csv", BASE_SHA, "2023-07-01", "2026-12-14")
+    rows = []
+    for name, expected in EARLY.items():
+        rows.extend(read_schedule(directory / name, expected, "2021-07-01", "2023-06-30"))
+    if len({(g["league_id"], g["game_id"]) for g in rows}) != 4120 or len(rows) != 4120:
+        raise ValueError("Unexpected earlier schedule")
+    return sorted(rows, key=lambda r: (r["game_date"], r["game_id"]))
+
+
+def run(root, earlier=False):
     os.umask(0o077)
     daily = root / "daily/20261214"
     cooldown = daily / "cooldowns.json"
-    rows = baseline(root)
+    rows = baseline(root, earlier)
+    folder = "earlier" if earlier else "history"
     # The live worker runs at minute 05 and every ten minutes thereafter.
     # Only start away from its window. Release the lock before its next run.
     with (root / ".worker.lock").open("a") as lock:
@@ -99,12 +117,20 @@ def run(root):
             return
         now = time.time()
         until = (300 - now) % 600
-        if until < 110 or until > 550:
+        if until < 110 or until > 550 or (earlier and (now % 60) < 23):
             return
         cooldowns = json.loads(cooldown.read_text()) if cooldown.exists() else {}
-        status_path = daily / "history/latest.json"
+        status_path = daily / folder / "latest.json"
         failures = json.loads(status_path.read_text()).get("failures", {}) if status_path.exists() else {}
-        queue, counts = select(rows, daily, cooldowns, now, failures)
+        queue, counts = select(rows, daily, cooldowns, now, failures, folder)
+        deadline = now + 46
+        if earlier and not (daily / "history/complete.json").exists():
+            # The main archive has first claim on each provider and the next minute.
+            status = json.loads((daily / "history/latest.json").read_text())
+            queue = [g for g in queue if not status["remaining"][LEAGUES[g["league_id"]]]]
+            deadline = now - now % 60 + 51
+            if deadline <= now:
+                return
         result = {"players": [], "errors": [], "cooldowns": cooldowns}
         if queue:
             cmd = [
@@ -118,7 +144,7 @@ def run(root):
                 "python",
                 "-",
                 "--historical",
-                json.dumps([queue, cooldowns, now + 46], separators=(",", ":")),
+                json.dumps([queue, cooldowns, deadline], separators=(",", ":")),
             ]
             with Path(__file__).with_name("v4_feed.py").open() as script:
                 proc = subprocess.run(
@@ -154,7 +180,7 @@ def run(root):
                     game[s]["id"] != expected[s + "_team_id"] for s in ("home", "away")
                 ):
                     raise ValueError("Historical fixture mismatch")
-                save(daily / "history" / league / f"{gid}.json", game)
+                save(daily / folder / league / f"{gid}.json", game)
                 counts[league] -= 1
                 failures.pop(str(gid), None)
         status = {
@@ -163,13 +189,15 @@ def run(root):
             "failures": failures,
             "errors": result["errors"],
             "added": len(result["players"]),
-            "source_sha256": BASE_SHA,
+            "source_sha256": EARLY if earlier else BASE_SHA,
         }
-        save(daily / "history/latest.json", status, True)
+        save(status_path, status, True)
         if not any(counts.values()):
-            save(daily / "history/complete.json", status)
+            save(daily / folder / "complete.json", status)
         print(json.dumps(status))
 
 
 if __name__ == "__main__":
-    run(Path.home() / ".local/share/sportpredictor/v4")
+    if sys.argv[1:] not in ([], ["--earlier"]):
+        raise SystemExit("Expected --earlier or no arguments")
+    run(Path.home() / ".local/share/sportpredictor/v4", earlier=bool(sys.argv[1:]))
