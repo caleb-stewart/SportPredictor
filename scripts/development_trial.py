@@ -151,10 +151,15 @@ def issue(daily, dest, model_dir, league, day, history, fixtures, spec, schedule
 
 
 def evaluate(daily, dest, league, rows):
+    methods = ["plain", "age"] + (["events"] if league == "nhl" else [])
+    return evaluate_pairs(daily / "development-trial", dest, league, rows, SPEC[league], methods)
+
+
+def evaluate_pairs(folder, dest, league, rows, digest, methods):
     fixtures = {g["game_id"]: g for g in rows if g["league_id"] == {"whl": 1, "nhl": 4}[league]}
     result = {"issued": 0, "pending": 0, "excluded": 0, "settled": 0}
     pairs = []
-    for path in sorted((daily / "development-trial").glob(f"{league}-*.json")):
+    for path in sorted(folder.glob(f"{league}-*.json")):
         pick = json.loads(path.read_bytes())
         result["issued"] += 1
         g = fixtures.get(pick["game_id"])
@@ -170,7 +175,7 @@ def evaluate(daily, dest, league, rows):
             or h == a
             or not g["scheduled_time_utc"]
             or pick["league"] != league
-            or pick["spec"] != SPEC[league]
+            or pick["spec"] != digest
             or not same_fixture(pick, g)
             or not same_fixture(original, g)
             or pick["game_date"] != g["game_date"]
@@ -189,9 +194,7 @@ def evaluate(daily, dest, league, rows):
         )
     if pairs:
         result["settled"] = len(pairs)
-        result["comparison"] = summarize(
-            pd.DataFrame(pairs), "v4", ["plain", "age"] + (["events"] if league == "nhl" else [])
-        )
+        result["comparison"] = summarize(pd.DataFrame(pairs), "v4", methods)
     return result
 
 
