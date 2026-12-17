@@ -171,7 +171,7 @@ def run(root, through, payload, now):
         directory = daily / "lineups" / f"{item['league']}-{item['game_id']}"
         directory.mkdir(parents=True, exist_ok=True)
         first_write(directory / (observed.strftime("%Y%m%dT%H%M%S%fZ") + ".json"), item)
-    if any(o["league"] == "nhl" for o in payload["observations"]):
+    if not payload.get("late") and any(o["league"] == "nhl" for o in payload["observations"]):
         refresh_nhl(daily, day, now, cooldowns, warnings)
         atomic(daily / "cooldowns.json", encoded(cooldowns))
     for item in payload["observations"]:
@@ -179,6 +179,28 @@ def run(root, through, payload, now):
             issue(daily, dest, item)
         except (KeyError, ValueError, TypeError, AttributeError) as exc:
             warnings.append([item["league"], item["game_id"], type(exc).__name__])
+    if payload.get("late"):
+        # Never replace the full daily summary or launch ordinary data refreshes.
+        for league in {o["league"] for o in payload["observations"]}:
+            history, _ = prior_results(rows, league, through, day)
+            model_dir = root / "models" / exp / league
+            try:
+                player_trial.issue(
+                    daily, model_dir, league, payload["observations"], history, rows, model_digest(model_dir)
+                )
+            except (KeyError, ValueError, TypeError, OSError, AttributeError, RuntimeError) as exc:
+                warnings.append([league, "player_trial", type(exc).__name__])
+        report = {
+            "asof": payload["asof"],
+            "requested": payload["late"],
+            "warnings": warnings,
+            "schedule": schedule,
+            "code": os.getenv("V4_COMMIT"),
+            "observed": [o["game_id"] for o in payload["observations"]],
+            "issued": [k for k in payload["late"] if (daily / "comparisons" / f"{k}.json").exists()],
+        }
+        preserve(daily / "late-reports", report)
+        return report
     report = {
         "day": str(day),
         "schedule": schedule,
@@ -228,6 +250,11 @@ def run(root, through, payload, now):
                 snapshot=schedule,
             )
         info.update(evaluate(rows, dest, league))
+        attempts = list((daily / "late-attempts").glob(f"{league}-*.json"))
+        info["late_lineups"] = {
+            "requested": len(attempts),
+            "recovered": sum((daily / "comparisons" / p.name).exists() for p in attempts),
+        }
         info["lineup_games"] = len(list((daily / "lineups").glob(f"{league}-*")))
         model_sha = model_digest(model_dir)
         matched = {}
@@ -275,14 +302,30 @@ def run(root, through, payload, now):
                 rating = elo_trial.run(daily, dest, model_dir, day, rows, history, missing, schedule)
                 if rating is not None:
                     info["elo_trial"] = rating
-            except (KeyError, ValueError, TypeError, OSError, AttributeError, RuntimeError, ArithmeticError) as exc:
+            except (
+                KeyError,
+                ValueError,
+                TypeError,
+                OSError,
+                AttributeError,
+                RuntimeError,
+                ArithmeticError,
+            ) as exc:
                 warnings.append([league, "elo_trial", type(exc).__name__])
         if league == "whl":
             try:
                 goal = goal_trial.run(daily, dest, model_dir, day, rows, history, missing, schedule)
                 if goal is not None:
                     info["goal_trial"] = goal
-            except (KeyError, ValueError, TypeError, OSError, AttributeError, RuntimeError, ArithmeticError) as exc:
+            except (
+                KeyError,
+                ValueError,
+                TypeError,
+                OSError,
+                AttributeError,
+                RuntimeError,
+                ArithmeticError,
+            ) as exc:
                 warnings.append([league, "goal_trial", type(exc).__name__])
         info["player_games"] = len(list((daily / "players" / league).glob("*.json")))
         report["leagues"][league] = info

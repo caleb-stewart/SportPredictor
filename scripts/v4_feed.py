@@ -107,6 +107,16 @@ def retry_time(response):
             return time.time() + 1800
 
 
+def late_rows(rows, requested, now):
+    return [
+        r
+        for r in rows
+        if r["scheduled_time_utc"]
+        and 15 < (r["scheduled_time_utc"] - now).total_seconds() <= 150
+        and ("nhl" if r["league_id"] == 4 else "whl") + "-" + str(r["game_id"]) in requested
+    ]
+
+
 def observe(rows, cooldowns, client):
     from core.config import settings
     from services.data_backend import hockeytech_api_key_for_league
@@ -361,6 +371,7 @@ def main():
 
     from db.session import SessionLocal
 
+    late = set(sys.argv[4].split()) if len(sys.argv) > 4 else set()
     app_error = None
     with SessionLocal() as db:
         db.execute(text("SET TRANSACTION READ ONLY"))
@@ -368,22 +379,26 @@ def main():
             dict(r) for r in db.execute(text(SQL), {"through": dt.date.fromisoformat(sys.argv[1])}).mappings()
         ]
         try:
-            app = app_picks(db)
+            app = [] if late else app_picks(db)
         except (SQLAlchemyError, OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
             # The optional app comparison must not interrupt lineup collection.
             app, app_error = [], type(exc).__name__
     cooldowns = json.loads(sys.argv[2])
     with httpx.Client(timeout=10) as client:
-        observations, errors = observe(rows, cooldowns, client)
+        targets = late_rows(rows, late, dt.datetime.now(dt.UTC)) if late else rows
+        observations, errors = observe(targets, cooldowns, client)
         if app_error:
             errors.append(["app", app_error])
         known = {int(i) for i in sys.argv[3].split() if i} if len(sys.argv) > 3 else set()
-        records = recent_players(rows, known, cooldowns, client, errors) if len(sys.argv) > 3 else []
+        records = (
+            recent_players(rows, known, cooldowns, client, errors) if len(sys.argv) > 3 and not late else []
+        )
     print(
         json.dumps(
             {
                 "asof": dt.datetime.now(dt.UTC).isoformat(),
                 "games": rows,
+                "late": sorted(late),
                 "app": app,
                 "observations": observations,
                 "players": records,

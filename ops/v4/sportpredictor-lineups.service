@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for private hockey picks still missing pregame lineups
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/v4-worker/current/ops/v4/run.sh late
+TimeoutStartSec=150s
