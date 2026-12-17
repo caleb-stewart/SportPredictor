@@ -1,0 +1,47 @@
+import pandas as pd
+import pytest
+
+from scripts.forecast_audit import analyze, join, pool, simultaneous
+
+
+def sample():
+    return pd.DataFrame(
+        {
+            "year": 2025,
+            "game_date": pd.date_range("2025-09-01", periods=80),
+            "home_win": [0, 1] * 40,
+            "v4": 0.40,
+            "linked": 0.8,
+            "season": 0.9,
+        }
+    )
+
+
+def test_agreement_and_missing_v3_have_separate_denominators():
+    data = sample()
+    data["v3_current"] = 0.61
+    data.loc[:10, "v3_current"] = float("nan")
+    frame = pool(data)
+    result = analyze(frame)
+    assert result["same"]["games"] == 0
+    assert result["different"]["games"] == 80
+    assert result["high"]["correct"] == 40
+    assert result["vs_replayed_v3"]["games"] == 69
+    assert result["vs_replayed_v3"]["simultaneous"]["pool"]["delta"] == 0
+    frame.loc[2, "home_win"] = 1
+    with pytest.raises(ValueError, match="Mismatched"):
+        join(data, frame, ["pool"])
+    data.loc[0, "v4"] = float("nan")
+    with pytest.raises(ValueError, match="Invalid"):
+        pool(data)
+
+
+def test_weekly_uncertainty_is_paired_and_reproducible():
+    data = sample()
+    data["same"] = data.v4
+    assert simultaneous(data.iloc[:2], "v4", ["same"]) is None
+    assert simultaneous(data, "v4", ["same"])["same"] == {"delta": 0.0, "high": 0.0, "low": 0.0}
+    one = simultaneous(data, "v4", ["linked"])
+    many = simultaneous(data, "v4", ["linked", "same"])
+    assert many["linked"] == one["linked"]
+    assert many["same"]["low"] < 0 < many["same"]["high"]

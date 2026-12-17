@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hockey forecast audit · SportPredictor</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#192d3a;background:#f3f6f7;--teal:#006b62;--navy:#112e42;--line:#dbe4e8}
+*{box-sizing:border-box}body{margin:0;font-size:15px;line-height:1.5}
+main,header>div{max-width:1100px;margin:auto;padding:0 28px}
+header{background:var(--navy);color:white;padding:30px 0 32px;border-bottom:4px solid #53d3be}
+.top{display:flex;align-items:center;gap:12px;font-weight:700;letter-spacing:.12em;font-size:12px;text-transform:uppercase}
+.top span{color:#9be8dd}.top svg{width:30px}
+h1,h2,p{margin:0}h1{font-size:clamp(29px,4vw,44px);line-height:1.12;letter-spacing:-.036em;margin:20px 0 10px}
+header p{color:#cfdee7}nav,fieldset{display:flex;gap:6px;align-items:center;flex-wrap:wrap;border:0;padding:0;margin:0}
+nav{padding:22px 0;gap:18px}button,select{font:inherit;border:1px solid #bccbd2;background:white;border-radius:7px;cursor:pointer;padding:8px 13px;color:var(--navy);font-weight:600}
+button:hover,select:hover{border-color:var(--teal)}button[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:white}
+label{display:flex;gap:9px;align-items:center;color:#496171;font-size:14px}
+section{background:white;border:1px solid var(--line);border-radius:12px;margin-bottom:18px;overflow:hidden}
+article{padding:22px 24px}h2{font-size:21px;letter-spacing:-.025em;margin-bottom:4px}
+.lead{display:grid;grid-template-columns:1fr 1fr 1fr;background:#e3f3ef;border-color:#c2e4dc}
+.lead article+article{border-left:1px solid #c2e4dc}
+.lead b{font-size:30px;line-height:1.4;font-weight:650;color:#004f49;letter-spacing:-.03em;display:block}
+small,.caption{color:#4d6472;font-size:14px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;white-space:nowrap}
+td,th{text-align:right;padding:13px 14px;border-top:1px solid #e1e7eb}
+th{background:#f2f6f8;font-weight:550;color:#364f5d;font-size:13px}
+td:first-child,th:first-child{text-align:left;padding-left:24px}td:last-child,th:last-child{padding-right:24px}
+tr.base{color:#345468;background:#edf5f9;font-weight:600}
+.pos{color:#006b62}.neg{color:#974116}.scroll{overflow:auto}
+.strip{font-size:14px;padding:15px 24px;background:#f7f9fa;border-top:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
+.bins{margin-top:18px}.bucket{display:grid;grid-template-columns:80px 1fr 62px;align-items:center;gap:8px;margin-bottom:12px;font-size:14px;font-variant-numeric:tabular-nums}
+.track{position:relative;background:#e9eff1;border-radius:3px;height:16px}.bar{background:#087e73;height:100%;border-radius:3px}.marker{position:absolute;top:-3px;height:22px;border-left:3px solid #102b3b}
+.bucket span:last-child{text-align:right}.block{display:inline-block;width:11px;height:11px;background:#087e73}.tick{border-left:3px solid #102b3b;margin:0 6px 0 15px}
+.grid p+p,details p{margin-top:11px}summary{cursor:pointer;font-weight:600}
+details{padding:18px 24px}footer{padding:0 0 30px;color:#4d6472;font-size:13px}a{color:#00695d}
+@media(max-width:760px){main,header>div{padding:0 14px}.grid,.lead{grid-template-columns:1fr}.lead article+article{border-top:1px solid #c2e4dc;border-left:none}.lead b{font-size:24px}article,details{padding:16px}.lead article{padding:12px 16px}nav{gap:12px}label{width:100%;justify-content:space-between}select{max-width:72%}.grid{gap:0}td:first-child,th:first-child{padding-left:14px;position:sticky;left:0;background:white;box-shadow:2px 0 4px #152e4012}.scroll{font-size:14px}}
+@media print{header{background:white;color:#112e42}header p,.top span{color:#345468}section{break-inside:avoid}body{font-size:12px}.scroll{overflow:visible}}
+</style></head>
+<body><header><div>
+<div class="top"><svg viewBox="0 0 30 24" aria-hidden="true"><g stroke="#80e7d2" stroke-width="3.5" fill="none"><path d="M2 19h6L16 3M13 19h6L27 3"/></g></svg>SportPredictor <span>Private research</span></div>
+<h1>Which hockey picks improved?</h1>
+<p>Regular-season replays through December 14, 2026. All comparisons use the same games within each table.</p>
+</div></header>
+<main>
+<nav aria-label="Comparison controls">
+<fieldset aria-label="League"><button id="whl" aria-pressed="true">WHL</button><button id="nhl" aria-pressed="false">NHL</button></fieldset>
+<label>Period<select id="period"><option value="evaluation">Both seasons</option><option value="2025">2025–26</option><option value="2026">2026–27 to Dec 14</option></select></label>
+<label>Compare with<select id="ref"><option value="v4">V4 research model</option><option value="v3_current">V3 historical replay</option></select></label>
+</nav>
+<div id="results" aria-live="polite"></div>
+<section><details><summary>How to read the comparison</summary>
+<p>Lower log loss and Brier scores mean better probability estimates. A positive change in picks means more correct winners on the same games. The ranges are approximate 95% intervals in percentage points. They resample entire calendar weeks and account for comparing the models in this table at once. They do not cover all previous model searches or guarantee future performance.</p>
+<p>The season model emphasizes the current season. The linked model updates ratings through common opponents. The pooled model averages V4, season and linked probabilities equally. The lineup models estimate who will dress from the preceding eight games and use earlier scoring rates, with or without age. Missing lineup evidence leaves V4 unchanged.</p>
+<p>V3 is a chronological replay of the earlier model family. The actual published WHL picks are tracked separately. Comparing with V3 drops games without the 15 prior team games it needs. These are previously examined results, so the Home Lab is recording new forecasts before puck drop for independent checks.</p>
+</details></section>
+<footer>Official statistics provided by <a href="https://leaguestat.com">Western Hockey League</a>, powered by <a href="https://hockeytech.com">HockeyTech</a>. NHL data include NHL GameCenter, NHL skater reports and <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a>. Private research only.</footer>
+</main><script>
+const data=__AUDIT_DATA__;
+const el=id=>document.getElementById(id);
+const pct=x=>(100*x).toFixed(2)+'%';
+const n=x=>x.toLocaleString('en-US');
+const sign=x=>(x>0?'+':'')+x;
+const labels={v4:'V4',v3_current:'V3 replay',season:'Season',linked:'Linked opponents',pool:'Pooled probabilities',recent_age:'Lineup with age',recent_plain:'Lineup without age'};
+let league='whl';
+function render(){
+ const mode=el('period').value, ref=el('ref').value;
+ const whole=data[league][mode], report=ref==='v4'?whole:whole.vs_replayed_v3;
+ const base=report.scores[ref], methods=Object.keys(labels).filter(k=>k!==ref && report.scores[k]);
+ const best=methods.reduce((a,b)=>report.scores[a].correct>=report.scores[b].correct?a:b);
+ const winner=report.scores[best], gain=winner.correct-base.correct;
+ const table=[ref,...methods].map(key=>{
+ const row=report.scores[key], delta=row.correct-base.correct, ci=report.simultaneous[key];
+ const diff=ci?(100*ci.low).toFixed(2)+' to '+(100*ci.high).toFixed(2):'—';
+ return '<tr class="'+(key===ref?'base':'')+'"><td>'+labels[key]+'</td><td>'+n(row.correct)+'</td><td>'+pct(row.accuracy)+'</td><td class="'+(delta>0?'pos':delta<0?'neg':'')+'">'+(key===ref?'—':sign(delta))+'</td><td>'+diff+'</td><td>'+row.log_loss.toFixed(5)+'</td><td>'+row.brier.toFixed(5)+'</td></tr>'}).join('');
+ const summary=Object.values(report.simultaneous).every(r=>r.low<=0&&r.high>=0)?'Every range includes zero. These games alone do not establish an accuracy gain.':'Some ranges exclude zero. Check independent pregame results before changing models.';
+ const buckets=Object.values(whole.calibration).map((b,i)=>{
+ const success=b.games?100*b.correct/b.games:0, expected=b.games?100*b.expected/b.games:0;
+ return '<div class="bucket"><span>'+['50–55%','55–60%','60–70%','70%+'][i]+'<br><small>'+n(b.games)+' games</small></span><div class="track"><div class="bar" style="width:'+success+'%"></div><div class="marker" style="left:'+expected+'%" title="Expected '+expected.toFixed(1)+'%"></div></div><span>'+success.toFixed(1)+'%</span></div>'}).join('');
+ const high=whole.high, split=whole.different;
+ el('results').innerHTML='<section class="lead"><article>Matched '+league.toUpperCase()+' games<b>'+n(report.games)+'</b><small>'+n(whole.games-report.games)+' omitted for this comparison</small></article><article>'+labels[ref]+' accuracy<b>'+pct(base.accuracy)+'</b><small>'+n(base.correct)+' winners</small></article><article>Best challenger by wins<b>'+sign(gain)+' picks</b><small>'+labels[best]+' · '+pct(winner.accuracy)+'</small></article></section>'+
+ '<section><article><h2>Winner picks and probability quality</h2><p class="caption">The range shows uncertainty in the accuracy change, in percentage points.</p></article><div class="scroll" tabindex="0"><table><thead><tr><th>Model</th><th>Correct</th><th>Accuracy</th><th>Δ picks</th><th>95% range</th><th>Log loss</th><th>Brier</th></tr></thead><tbody>'+table+'</tbody></table></div><div class="strip">'+summary+'</div></section>'+
+ '<div class="grid"><section><article><h2>Was confidence justified?</h2><p class="caption">Pooled forecasts across all '+n(whole.games)+' games</p><div class="bins">'+buckets+'</div><small><i class="block"></i> Actual win rate <i class="tick"></i> Mean forecast</small></article></section>'+
+ '<section><article><h2>Where the models differ</h2><p>V4, season and linked ratings picked different winners in <strong>'+n(split.games)+' games</strong>. Averaging the probabilities got '+n(split.correct)+' of those right, compared with '+n(split.v4_correct)+' for V4.</p><p>At 60% confidence or higher, the pooled model picked <strong>'+n(high.correct)+' of '+n(high.games)+'</strong> correctly ('+pct(high.accuracy)+'). That group covered '+pct(high.games/whole.games)+' of all games.</p><p class="caption">The full comparison above keeps every matched game, including close calls.</p></article></section></div>';
+}
+for(const key of ['whl','nhl'])el(key).onclick=()=>{league=key;for(const k of ['whl','nhl'])el(k).setAttribute('aria-pressed',String(league===k));render()};
+el('period').onchange=el('ref').onchange=render;render();
+</script></body></html>
