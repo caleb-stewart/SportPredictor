@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pregame decisions · SportPredictor</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eef3f5;color:#152e41;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102b42;color:white;border-bottom:4px solid #4ad1b2}main,.wrap{max-width:1100px;margin:auto;padding:24px 20px}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,4vw,38px);letter-spacing:-.04em}h2{font-size:20px;letter-spacing:-.025em}
+header p{color:#c5dbe9}.cap{color:#79e4c9;font-size:12px;text-transform:uppercase;letter-spacing:.15em;font-weight:700}
+section{background:white;border:1px solid #d6e0e5;border-radius:12px;margin:16px 0;overflow:hidden}.pad{padding:18px 20px}.sub,footer{font-size:14px;color:#536679}
+nav{display:flex;gap:14px;flex-wrap:wrap}label{display:flex;flex-direction:column;gap:4px;flex:1;font-weight:600;font-size:13px}
+select,button{border:1px solid #aec2cd;color:#15374b;background:white;border-radius:7px;font:15px system-ui;padding:9px;cursor:pointer}
+.hero{display:grid;grid-template-columns:repeat(3,1fr);background:#dcf1ec;gap:1px}.hero div{padding:15px 20px}.hero b{display:block;font-size:28px;color:#005a51}
+.hero div+div{border-left:1px solid #abcfc7}.note{background:#eef5fa;border-radius:8px;margin-top:12px;padding:12px}.scroll{overflow:auto}
+table{font-size:14px;white-space:nowrap;text-align:right;width:100%;border-collapse:collapse}
+td,th{padding:10px 16px;border-top:1px solid #dfE7eb}th{background:#eff4f7;color:#3b5669;font-size:13px}
+td:first-child,th:first-child{text-align:left}tr.pick{background:#dcf1ec}
+button{padding:0;background:none;border:none;color:#00665c;text-decoration:underline;text-underline-offset:3px;font-size:14px}
+.bar{display:inline-block;vertical-align:middle;background:#007d6b;margin-right:7px;height:9px;border-radius:3px}
+.negative{color:#a03e19}.positive{color:#006952}a{color:#00685e}details p{margin-top:10px}summary{font-weight:650;cursor:pointer}
+@media(max-width:680px){main,.wrap{padding:15px 12px}label{flex:1 1 46%;min-width:0}select{width:100%}.hero{grid-template-columns:1fr}.hero div{padding:10px 15px}.hero div+div{border-left:none;border-top:1px solid #abcfc7}.hero b{font-size:23px}.pad{padding:15px}td,th{padding:9px 11px}}
+</style></head>
+<body><header><div class="wrap"><div class="cap">SportPredictor &nbsp; / &nbsp; Private research</div>
+<h1>Which hockey picks improved?</h1><p>Regular-season replays through December 14, 2026 · Private evaluation</p></div></header>
+<main>
+<nav><label>League<select id="league"><option value="nhl">NHL</option><option value="whl">WHL</option></select></label>
+<label>Evaluation<select id="period"><option value="recent">Both seasons</option><option value="2025">2025–26</option><option value="2026">2026–27 to Dec 14</option></select></label>
+<label>Model<select id="model"></select></label><label>Minimum confidence<select id="threshold"><option>55%</option><option selected>60%</option><option>70%</option></select></label></nav>
+<section id="live" class="pad" hidden><div class="cap" style="color:#00675d" id="stamp"></div>
+<h2 id="liveTitle"></h2><p id="settlement"></p><p class="sub" id="rosters"></p>
+<p class="sub">This snapshot follows the league and model selectors. Period and confidence filters apply to the historical replay below.</p></section>
+<h2 style="margin-top:18px">Historical replay</h2>
+<section class="hero" id="totals" aria-live="polite"></section>
+<section><div class="pad"><h2>Winner picks on identical games</h2><p class="sub">Select a method to see its forecast confidence below. Net changes compare each row with private V4. Lower log loss is better.</p><p class="note" id="delta"></p></div>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Method</th><th>Correct</th><th>Accuracy</th><th>Net picks</th><th>Close games</th><th>Log loss</th><th>Brier</th></tr></thead><tbody id="methods"></tbody></table></div></section>
+<section><div class="pad"><h2>Was confidence justified?</h2><p class="sub" id="filter"></p></div>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Favorite probability</th><th>Share</th><th>Correct</th><th>Predicted</th><th>Won</th><th>Gap (pp)</th></tr></thead><tbody id="bands"></tbody></table></div></section>
+<section><div class="pad"><h2>How stable was the cutoff over 12 seasons?</h2><p class="sub" id="historyLabel"></p></div>
+<div class="scroll" tabindex="0"><table><thead><tr><th>Season</th><th>Share</th><th>Correct</th><th>Predicted</th><th>Won</th><th>Gap (pp)</th></tr></thead><tbody id="history"></tbody></table></div></section>
+<section class="pad"><details><summary>Study design and limitations</summary>
+<p>Each replay uses previous seasons to fit, then updates player histories from strictly earlier dates. The last eight scheduled team games estimate who will play. Fewer than five usable boxes on either side means keeping V4 unchanged. Confirmed pregame lineups are evaluated separately on the Home Lab.</p>
+<p>The close models train and act only when V4 assigns the home side 45–55%, inclusive. All other predictions stay fixed. Skater estimates include scoring, depth, team shots conceded while dressed and how often pairs dressed together. The goalie projection combines earlier saves and seven-day workload.</p>
+<p>Reported 95% ranges resample whole weeks 5,000 times and account for seven comparisons in the selected period. These seasons have been inspected before. Independent future games are needed to test improvements. Confidence groups use each model’s own probabilities and can cover different games.</p>
+</details></section>
+<footer>Official statistics provided by the <a href="https://leaguestat.com">Western Hockey League</a>, powered by <a href="https://hockeytech.com">HockeyTech</a>. NHL inputs include NHL GameCenter and <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a>.</footer>
+</main>
+<script>
+const data=__DATA__;
+const $=id=>document.getElementById(id),num=n=>n.toLocaleString('en-US'),pct=v=>(100*v).toFixed(2)+'%',sign=v=>v>0?'+'+v:String(v),ratio=s=>num(s.correct)+' / '+num(s.games);
+const names={v4:'V4 reference',skaters:'Skaters',goalies:'Goalies',players:'All players',all_inputs:'Team and players',close_team:'Close · team',close_players:'Close · players',close_full:'Close · both'};
+for(const [k,label] of Object.entries(names))$('model').add(new Option(label,k));
+$('model').value='skaters';
+function band(label,s,active=false){
+ if(!s.games)return '<tr><td>'+label+'</td><td colspan="5">No games</td></tr>';
+ return '<tr class="'+(active?'pick':'')+'"><td>'+label+'</td><td><span class="bar" style="width:'+s.coverage*86+'px"></span>'+pct(s.coverage)+'</td><td>'+ratio(s)+'</td><td>'+pct(s.predicted)+'</td><td>'+pct(s.accuracy)+'</td><td>'+sign(Number((s.gap*100).toFixed(2)))+'</td></tr>';
+}
+function render(){
+ const l=$('league').value,p=$('period').value,k=$('model').value,i=$('threshold').selectedIndex,cut=$('threshold').value;
+ const t=data[l][p], b=t.scores.v4,s=t.scores[k],c=t.confidence[k],a=c.selected[i],z=c.skipped[i];
+ if(data.live){
+  const live=data.live[l],c=live.counts,r=live.results[k],n=c.settled||0;
+  $('live').hidden=false;
+  $('stamp').textContent='Home Lab snapshot · '+data.live.asof.slice(0,16).replace('T',' ')+' UTC';
+  $('liveTitle').textContent=l.toUpperCase()+' · '+(c.issued||0)+' recorded before start · '+n+' final · '+(c.pending||0)+' pending';
+  $('settlement').textContent=names[k]+(n?' got '+r.correct+' of '+n+' winners. ':' has no final games yet. ')+(r.changed===1?'One pick differs':(r.changed||0)+' picks differ')+' from V4 across all recorded games. Final scores are in for '+(c.close_settled||0)+' of '+(c.close||0)+' close games.';
+  $('rosters').textContent='Pregame lineups covered '+(c.lineups||0)+(c.lineups===1?' game':' games')+', including '+(c.late||0)+' recovered on retry. '+(c.combined||0)+' qualified for both lineup adjustments. Final starter checks have '+(c.matched||0)+' matches and '+(c.switched||0)+' changes. '+(c.missing_boxes||0)+' completed games await player records.';
+ }
+ $('totals').innerHTML=[['All games',s],['At least '+cut,a],['Below '+cut,z]].map(([label,v])=>'<div>'+label+'<b>'+(v.games?pct(v.accuracy):'—')+'</b>'+(v.games?ratio(v)+' correct':'No games')+'</div>').join('');
+ const ci=t.intervals[k];
+ $('delta').textContent=(ci?names[k]+' corrected '+s.gained+' picks and lost '+s.lost+'. The 95% range for the accuracy change is '+(ci.low*100).toFixed(2)+' to '+(ci.high*100).toFixed(2)+' percentage points. ':'V4 is the private comparison model. ')+num(t.eligible_games)+' games had enough player history. Close games use the same V4 range of 45–55% for every row.';
+ $('methods').innerHTML=Object.entries(names).map(([id,label])=>{
+ const v=t.scores[id],d=v.correct-b.correct;
+ return '<tr class="'+(k===id?'pick':'')+'"><td><button data-id="'+id+'">'+label+'</button></td><td>'+ratio(v)+'</td><td>'+pct(v.accuracy)+'</td><td class="'+(d>0?'positive':d<0?'negative':'')+'">'+sign(d)+'</td><td>'+ratio(t.close[id])+'</td><td>'+v.log_loss.toFixed(5)+'</td><td>'+v.brier.toFixed(5)+'</td></tr>';
+ }).join('');
+ $('filter').textContent=names[k]+' kept '+pct(a.coverage)+' of games at '+cut+' or higher. On those same games V4 got '+num(a.v4_correct||0)+' right. A negative gap means wins fell short of the forecast.';
+ $('bands').innerHTML=band('Selected ≥ '+cut,a,true)+band('Below '+cut,z)+c.bands.map((v,j)=>band(['50 to <55%','55 to <60%','60 to <70%','70% and up'][j],v)).join('');
+ $('historyLabel').textContent='Private V4 at '+cut+' or higher, independent of the model selector. The last season is partial.';
+ $('history').innerHTML=Object.entries(data[l].history).reverse().map(([y,v])=>band(y+'–'+String(Number(y)+1).slice(-2),v.selected[i],p===y)).join('');
+}
+$('methods').onclick=e=>{if(e.target.dataset.id){$('model').value=e.target.dataset.id;render()}};
+for(const el of document.querySelectorAll('select'))el.onchange=render;
+render();
+</script></body></html>
