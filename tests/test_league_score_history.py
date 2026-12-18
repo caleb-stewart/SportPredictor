@@ -124,3 +124,38 @@ def test_live_nhl_snapshot_displays_zero_without_settling_game(db):
     assert game.home_goal_count is None and game.away_goal_count is None
     game.scorebar_snapshot = {**game.scorebar_snapshot, "id": 4}
     assert leagues.get_game_detail(db, "nhl", 3)["final_score"]["home"] is None
+
+
+def test_restore_requires_confirmation_and_preserves_final_and_pick(db):
+    from scripts.restore_whl_finals import STATS, restore
+
+    game = db.query(ChlGame).filter_by(league_id=1, game_id=3).one()
+    game.season_id = "289"
+    game.season_name = "Regular Season"
+    db.add(ChlPredictionRecord(
+        league_id=1, game_id=3, k_value=15, home_team_id=11, away_team_id=12,
+        predicted_winner_id=12, ensemble_predicted_winner_id=11,
+        model_version="unchanged", prediction_date=game.scheduled_time_utc - dt.timedelta(hours=2),
+    ))
+    db.flush()
+    row = dict(game_id=3, game_date=str(DAY), season_id="289", home_team_id=1, away_team_id=2,
+               home_goal_count=5, away_goal_count=2, provider_final=True, status="Final", period="3")
+    row.update(dict.fromkeys(STATS))
+    row.update(home_shots_on_goal_total=22, away_shots_on_goal_total=25)
+    with pytest.raises(ValueError, match="Conflicting game data"):
+        restore(db, {3: row}, {3: dict(row, away_goal_count=4)}, {})
+    assert game.home_goal_count == 3
+    with pytest.raises(ValueError, match="Invalid WHL final"):
+        restore(db, {3: dict(row, provider_final=False)}, {3: row}, {})
+    meta = dict(row, game_id=99, scheduled_time_utc=START.isoformat(), home_team="A",
+                away_team="B", venue="Ice", game_number=9)
+    records = {3: row, 99: meta}
+    assert restore(db, records, records, {99: meta}) == {"inserted": 1, "completed": 1, "pregame_rows": 1}
+    pick = db.query(ChlPredictionRecord).filter_by(game_id=3).one()
+    assert pick.correct is False and pick.ensemble_correct is True
+    assert pick.predicted_winner_id == 12 and pick.model_version == "unchanged"
+    assert restore(db, records, records, {99: meta}) == {"already_final": 2}
+    changed = {3: dict(row, home_goal_count=4)}
+    with pytest.raises(ValueError, match="Conflicting game data"):
+        restore(db, changed, changed, {})
+    assert game.home_goal_count == 5
