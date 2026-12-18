@@ -5,6 +5,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.league_cache import LeagueSnapshots
 from api.routes.games import router as games_router
 from api.routes.experiments import router as experiments_router
 from api.routes.leagues import router as leagues_router
@@ -17,6 +18,7 @@ from jobs.scheduler import start_scheduler, stop_scheduler
 logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
 
 app = FastAPI(title=settings.app_name)
+app.middleware("http")(LeagueSnapshots())
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

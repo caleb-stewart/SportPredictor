@@ -1,0 +1,10 @@
+[Unit]
+Description=Keep Home Lab league data ready for temporary outages
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=4min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

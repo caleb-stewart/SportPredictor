@@ -1,0 +1,10 @@
+[Unit]
+Description=Check and cache common WHL and NHL pages
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+ExecStart=/usr/bin/python3 /home/caleb/sportpredictor/backend/ops/league-data/check.py
+TimeoutStartSec=180s
+NoNewPrivileges=true
