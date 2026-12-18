@@ -217,3 +217,60 @@ def test_replay_cache_recovers_after_atomic_replacement(db, tmp_path, monkeypatc
     assert leagues.list_replay_seasons(db, "nhl") == []
     backup.replace(path)
     assert leagues.list_replay_seasons(db, "nhl")[0]["games"] == 1
+
+
+def test_empty_slate_returns_distinct_verified_history(db):
+    from schemas.leagues import NextSlateResponse
+
+    response = NextSlateResponse.model_validate(leagues.get_next_predicted_slate(
+        db, "nhl", as_of_date=DAY + dt.timedelta(days=1), team_provider_id=1
+    ))
+    assert response.games == [] and response.predictions_count == response.preview_count == 0
+    assert response.recent_results.game_date == DAY
+    assert response.recent_results.games[0].is_final
+    missing = leagues.get_next_predicted_slate(db, "nhl", as_of_date=DAY, team_provider_id=99)
+    assert missing["recent_results"] is None
+
+
+def test_preview_requires_exact_unstarted_match_and_does_not_grade(db, monkeypatch, tmp_path):
+    import json
+    from services import model_previews
+    from schemas.leagues import NextSlateResponse
+
+    game = db.query(ChlGame).filter_by(game_id=5, league_id=4).one()
+    # Use a fixed clock so this test also exercises dates after the model season.
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 18, 22, tzinfo=dt.UTC)
+
+    monkeypatch.setattr(model_previews.dt, "datetime", Clock)
+    now = Clock.now()
+    start = now + dt.timedelta(hours=2)
+    game.game_date = now.date()
+    game.scheduled_time_utc = start
+    db.flush()
+    row = dict(game_date=str(game.game_date), home_team_id=1, away_team_id=2, issued=now.isoformat(),
+               scheduled_time_utc=start.isoformat(), home_probability=.41, features_through="2026-12-17")
+    path = tmp_path / "v4.json"
+    monkeypatch.setattr(model_previews, "EXPORT", path)
+
+    def save(**changes):
+        temp = tmp_path / "temp"
+        temp.write_text(json.dumps({"version": "v4-20261214", "nhl": {"5": {**row, **changes}}}))
+        temp.replace(path)
+
+    save()
+    slate = NextSlateResponse.model_validate(leagues.get_next_predicted_slate(
+        db, "nhl", as_of_date=now.date(), team_provider_id=None))
+    assert slate.preview_count == 1 and slate.predictions_count == slate.published_games_count == 0
+    assert slate.games[0].model_preview.winner_side == "away"
+    assert slate.games[0].consensus_correct is None
+    assert model_previews.preview_for(game, "nhl", "live") is None
+    assert model_previews.preview_for(game, "whl", "scheduled") is None
+    for changes in (dict(issued=start.isoformat()), dict(features_through=str(now.date())),
+                    dict(home_team_id=100), dict(home_probability=1.1), dict(scheduled_time_utc=now.isoformat())):
+        save(**changes)
+        assert model_previews.preview_for(game, "nhl", "scheduled") is None
+    path.write_text("unreadable")
+    assert model_previews.preview_for(game, "nhl", "scheduled") is None

@@ -87,6 +87,15 @@ class PredictionByKResponse(BaseModel):
     raw_model_outputs: Optional[dict[str, Any]]
 
 
+class ModelPreviewResponse(BaseModel):
+    version: str
+    method: str
+    issued: dt.datetime
+    features_through: dt.date
+    home_probability: float
+    winner_side: str
+
+
 class ModelReplayResponse(BaseModel):
     version: str
     method: str
@@ -135,6 +144,7 @@ class PredictedGameResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_preview: ModelPreviewResponse | None = None
     model_replay: ModelReplayResponse | None = None
 
 
@@ -180,6 +190,9 @@ class NextSlateResponse(BaseModel):
     league_code: str
     as_of_date: dt.date
     target_game_date: Optional[dt.date]
+    preview_count: int = 0
+    published_games_count: int = 0
+    recent_results: RecentResultDayResponse | None = None
     games_count: int
     predictions_count: int
     games: list[PredictedGameResponse]
@@ -248,6 +261,7 @@ class LeagueGameDetailResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_preview: ModelPreviewResponse | None = None
     model_replay: ModelReplayResponse | None = None
 
 

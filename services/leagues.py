@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from db.models import ChlGame, ChlPredictionRecord, ChlTeam
 from services.data_backend import CHL_LEAGUES, DataBackendError, require_supported_league_code
+from services.model_previews import preview_for
 from services.model_replays import matched_replay, replay_index
 from services.game_resolution import is_game_final, resolution_state
 from services.league_time import league_today as _shared_league_today
@@ -935,6 +936,7 @@ def _serialize_game_fields(
         "provider_pending_final": getattr(game, "provider_pending_final", None),
         "resolution_state": game_resolution_state,
         "is_final": game_is_final,
+        "model_preview": preview_for(game, league_code, game_resolution_state),
         "model_replay": matched_replay(game, league_code, replay_index(league_code)) if game_is_final else None,
         "venue": game.venue,
         "scheduled_time_utc": game.scheduled_time_utc,
@@ -1025,7 +1027,11 @@ def get_next_predicted_slate(
         upcoming_items = _sort_for_upcoming([item for item in items if _is_upcoming(item, effective_as_of)])
 
     if not upcoming_items:
+        recent = list_recent_result_days(
+            db, normalized_league, days=1, team_provider_id=team_provider_id, as_of_date=effective_as_of
+        )["days"]
         return {
+            "recent_results": recent[0] if recent else None,
             "league_code": normalized_league,
             "as_of_date": effective_as_of,
             "target_game_date": None,
@@ -1042,6 +1048,8 @@ def get_next_predicted_slate(
         "league_code": normalized_league,
         "as_of_date": effective_as_of,
         "target_game_date": target_game_date,
+        "preview_count": sum(1 for item in target_games if item.get("model_preview")),
+        "published_games_count": sum(1 for item in target_games if item.get("consensus_predicted_winner_name")),
         "games_count": len(target_games),
         "predictions_count": predictions_count,
         "games": _apply_prediction_detail_options(
