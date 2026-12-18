@@ -21,6 +21,7 @@ from schemas.leagues import (
     PredictionPageResponse,
     PredictedGameResponse,
     RecentResultDaysResponse,
+    ReplaySeasonResponse,
 )
 from services.maintenance import (
     MaintenanceError,
@@ -45,6 +46,7 @@ from services.leagues import (
     list_prediction_results_by_day,
     list_predicted_games,
     list_recent_result_days,
+    list_replay_seasons,
     list_supported_leagues,
     list_upcoming_predictions,
 )
@@ -272,6 +274,19 @@ def league_predictions_results(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return PredictionPageResponse.model_validate(payload)
+
+
+@router.get("/{league_code}/predictions/replays", response_model=list[ReplaySeasonResponse])
+def league_replays(
+    league_code: str,
+    team_provider_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """Historical simulations grouped by season, separate from published accuracy."""
+    try:
+        return list_replay_seasons(db, league_code, team_provider_id)
+    except UnknownLeagueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @router.get("/{league_code}/predictions/results/by-day", response_model=PredictionResultsByDayPageResponse)

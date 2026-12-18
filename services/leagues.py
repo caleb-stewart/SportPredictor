@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from db.models import ChlGame, ChlPredictionRecord, ChlTeam
 from services.data_backend import CHL_LEAGUES, DataBackendError, require_supported_league_code
+from services.model_replays import matched_replay, replay_index
 from services.game_resolution import is_game_final, resolution_state
 from services.league_time import league_today as _shared_league_today
 
@@ -438,10 +439,50 @@ def _build_team_performance_items(
     return items
 
 
-def _attach_final_records(db, league_id, items, date_from, date_to):
+def _replayed_finals(db, league, date_from, date_to, team_id=None):
+    index = replay_index(league)
+    if not index:
+        return
+    g = ChlGame
+    start = max(date_from or dt.date.min, dt.date(2015, 7, 1))
+    stmt = select(g.game_id, g.game_date, g.home_team_id, g.away_team_id,
+                  g.home_goal_count, g.away_goal_count).where(
+        _final_scores(_league_id_for_code(league), start, date_to)
+    )
+    if team_id is not None:
+        stmt = stmt.where(or_(g.home_team_id == team_id, g.away_team_id == team_id))
+    for game in db.execute(stmt):
+        pick = matched_replay(game, league, index)
+        if pick:
+            yield game, pick
+
+
+def list_replay_seasons(db, league_code, team_provider_id=None):
+    league = _ensure_league(league_code)
+    seasons = {}
+    for game, pick in _replayed_finals(db, league, None, None, team_provider_id):
+        year = game.game_date.year - int(game.game_date.month < 7)
+        item = seasons.setdefault(year, {
+            "start_year": year, "games": 0, "correct": 0, "last_game": game.game_date,
+            "development": pick["phase"] == "development",
+        })
+        item["games"] += 1
+        item["correct"] += int(pick["correct"])
+        item["last_game"] = max(item["last_game"], game.game_date)
+    return [seasons[year] for year in sorted(seasons, reverse=True)]
+
+
+def _attach_final_records(db, league, items, date_from, date_to):
+    league_id = _league_id_for_code(league)
     teams = {item["team"]["provider_team_id"]: item["stats"] for item in items}
     for stats in teams.values():
-        stats.update(final_wins=0, final_losses=0, final_ties=0)
+        stats.update(final_wins=0, final_losses=0, final_ties=0, replay_games=0, replay_correct=0)
+    team_id = next(iter(teams)) if len(teams) == 1 else None
+    for game, pick in _replayed_finals(db, league, date_from, date_to, team_id):
+        for provider_id in (game.home_team_id, game.away_team_id):
+            if provider_id in teams:
+                teams[provider_id]["replay_games"] += 1
+                teams[provider_id]["replay_correct"] += int(pick["correct"])
     g = ChlGame
     for team, goals, opponent in ((g.home_team_id, g.home_goal_count, g.away_goal_count),
                                   (g.away_team_id, g.away_goal_count, g.home_goal_count)):
@@ -486,7 +527,7 @@ def list_team_performance(
         league_code=normalized_league,
         consensus_rows=consensus_rows,
     )
-    _attach_final_records(db, league_id, items, date_from, date_to)
+    _attach_final_records(db, normalized_league, items, date_from, date_to)
 
     return {
         "league_code": normalized_league,
@@ -531,7 +572,7 @@ def get_team_performance(
         league_code=normalized_league,
         consensus_rows=consensus_rows,
     )
-    _attach_final_records(db, league_id, items, date_from, date_to)
+    _attach_final_records(db, normalized_league, items, date_from, date_to)
 
     return {
         "league_code": normalized_league,
@@ -894,6 +935,7 @@ def _serialize_game_fields(
         "provider_pending_final": getattr(game, "provider_pending_final", None),
         "resolution_state": game_resolution_state,
         "is_final": game_is_final,
+        "model_replay": matched_replay(game, league_code, replay_index(league_code)) if game_is_final else None,
         "venue": game.venue,
         "scheduled_time_utc": game.scheduled_time_utc,
         "period": period,

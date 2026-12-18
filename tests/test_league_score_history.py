@@ -159,3 +159,61 @@ def test_restore_requires_confirmation_and_preserves_final_and_pick(db):
     with pytest.raises(ValueError, match="Conflicting game data"):
         restore(db, changed, changed, {})
     assert game.home_goal_count == 5
+
+
+def _install_replays(monkeypatch, tmp_path, **updates):
+    import gzip
+    import json
+    from services import model_replays
+
+    row = {"date": str(DAY), "home": 1, "away": 2, "home_goals": 3, "away_goals": 0,
+           "trained": "2024-06-15", "phase": "development", "home_probability": 0.4, **updates}
+    data = {"version": model_replays.VERSION, "nhl": {"1": row, "3": row}, "whl": {"1": row}}
+    path = tmp_path / "v4.json.gz"
+    path.write_bytes(gzip.compress(json.dumps(data).encode()))
+    monkeypatch.setattr(model_replays, "EXPORT", path)
+    return path
+
+
+def test_replay_is_independent_of_original_pick_and_grades(db, tmp_path, monkeypatch):
+    from schemas.leagues import PredictionResultsByDayPageResponse, LeagueGameDetailResponse
+
+    _install_replays(monkeypatch, tmp_path)
+    for code in ("whl", "nhl"):
+        page = PredictionResultsByDayPageResponse.model_validate(results(db, code, page=1))
+        day, = page.items
+        game, = day.games
+        pick = game.model_replay
+        assert pick.winner_side == "away" and not pick.correct
+        assert pick.home_probability == .4 and pick.trained_through.year == 2024
+        assert game.consensus_correct is (True if code == "whl" else None)
+        assert day.resolved_count == int(code == "whl")
+        assert results(db, code, "incorrect", page=1)["total_days"] == 0
+        assert LeagueGameDetailResponse.model_validate(leagues.get_game_detail(db, code, 1)).model_replay == pick
+        assert leagues.get_game_detail(db, code, 3)["model_replay"] is None
+        seasons = leagues.list_replay_seasons(db, code, team_provider_id=1)
+        assert seasons == [dict(start_year=2024, games=1, correct=0, last_game=DAY, development=True)]
+        assert leagues.list_replay_seasons(db, code, team_provider_id=123) == []
+        stats = leagues.get_team_performance(db, code, team_provider_id=2, date_from=None, date_to=None)["item"]["stats"]
+        assert stats["replay_games"] == 1 and stats["replay_correct"] == 0
+
+
+@pytest.mark.parametrize("changes", [
+    {"home": 5}, {"away": 4}, {"away_goals": 1}, {"date": "2025-01-11"},
+    {"trained": str(DAY)}, {"home_probability": 1.1}, {"home_probability": float("nan")},
+])
+def test_reject_mismatched_or_unsafe_replay_without_losing_score(db, tmp_path, monkeypatch, changes):
+    _install_replays(monkeypatch, tmp_path, **changes)
+    game = results(db, "nhl", page=1)["items"][0]["games"][0]
+    assert game["model_replay"] is None and game["final_score"]["home"] == 3
+
+
+def test_replay_cache_recovers_after_atomic_replacement(db, tmp_path, monkeypatch):
+    path = _install_replays(monkeypatch, tmp_path)
+    assert leagues.get_game_detail(db, "nhl", 1)["model_replay"]
+    backup = path.rename(tmp_path / "saved")
+    assert leagues.list_replay_seasons(db, "nhl") == []
+    path.write_bytes(b"corrupt")
+    assert leagues.list_replay_seasons(db, "nhl") == []
+    backup.replace(path)
+    assert leagues.list_replay_seasons(db, "nhl")[0]["games"] == 1

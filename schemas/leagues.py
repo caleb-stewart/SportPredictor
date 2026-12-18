@@ -29,6 +29,8 @@ class TeamPerformanceStatsResponse(BaseModel):
     final_wins: int = 0
     final_losses: int = 0
     final_ties: int = 0
+    replay_games: int = 0
+    replay_correct: int = 0
     games_with_predictions: int
     resolved_games: int
     pending_games: int
@@ -85,6 +87,24 @@ class PredictionByKResponse(BaseModel):
     raw_model_outputs: Optional[dict[str, Any]]
 
 
+class ModelReplayResponse(BaseModel):
+    version: str
+    method: str
+    phase: str
+    trained_through: dt.date
+    home_probability: float
+    winner_side: str
+    correct: bool
+
+
+class ReplaySeasonResponse(BaseModel):
+    start_year: int
+    games: int
+    correct: int
+    last_game: dt.date
+    development: bool
+
+
 class PredictedGameResponse(BaseModel):
     league_code: str
     game_id: int
@@ -115,6 +135,7 @@ class PredictedGameResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_replay: ModelReplayResponse | None = None
 
 
 class DailyReportSummaryResponse(BaseModel):
@@ -227,6 +248,7 @@ class LeagueGameDetailResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_replay: ModelReplayResponse | None = None
 
 
 class MaintenanceRunResponse(BaseModel):
