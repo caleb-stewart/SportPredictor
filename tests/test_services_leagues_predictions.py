@@ -124,6 +124,7 @@ def test_get_next_predicted_slate_selects_earliest_future_game_date(monkeypatch)
     monkeypatch.setattr(leagues_service, "_query_prediction_rows", lambda *args, **kwargs: [])
     monkeypatch.setattr(leagues_service, "_aggregate_predicted_games", lambda rows, league_code: items)
 
+    monkeypatch.setattr(leagues_service, "_schedule", lambda *args, **kwargs: [])
     payload = leagues_service.get_next_predicted_slate(
         db=object(),
         league_code="whl",
@@ -181,8 +182,11 @@ def test_list_recent_result_days_groups_latest_distinct_game_dates(monkeypatch):
         ),
     ]
 
-    monkeypatch.setattr(leagues_service, "_query_prediction_rows", lambda *args, **kwargs: [])
-    monkeypatch.setattr(leagues_service, "_aggregate_predicted_games", lambda rows, league_code: items)
+    monkeypatch.setattr(leagues_service, "_count_distinct_result_days", lambda *args: 3)
+    monkeypatch.setattr(leagues_service, "_fetch_result_day_keys",
+                        lambda *args, **kwargs: [game["game_date"] for game in items[:3]])
+    monkeypatch.setattr(leagues_service, "_fetch_consensus_game_ids_for_days", lambda *args, **kwargs: [101, 102, 103])
+    monkeypatch.setattr(leagues_service, "_result_games", lambda *args: items[:3])
 
     payload = leagues_service.list_recent_result_days(
         db=object(),
@@ -515,7 +519,7 @@ def test_nhl_next_slate_includes_scheduled_games_without_predictions(monkeypatch
         prediction_rows=0,
     )
     game.update(league_code="nhl", status="Scheduled", prediction_timestamp=None, prediction_date=None)
-    monkeypatch.setattr(leagues_service, "_nhl_next_slate", lambda *_args: [game])
+    monkeypatch.setattr(leagues_service, "_schedule", lambda *_args, **kwargs: [game])
     monkeypatch.setattr(leagues_service, "_query_prediction_rows", lambda *_args, **_kwargs: [])
 
     slate = leagues_service.get_next_predicted_slate(object(), "nhl", as_of_date=game_date, team_provider_id=None)

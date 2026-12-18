@@ -905,6 +905,15 @@ def _resolve_write_entities_for_store(
     return db.scalar(game_stmt), db.scalar(home_stmt), db.scalar(away_stmt)
 
 
+def _before_start(game: Any, now: dt.datetime) -> bool:
+    start = game.scheduled_time_utc
+    if start is None:
+        return False
+    if start.tzinfo is None:
+        start = start.replace(tzinfo=dt.UTC)
+    return now < start
+
+
 def _persist_prediction_rows(
     db: Session,
     game: Any,
@@ -914,6 +923,7 @@ def _persist_prediction_rows(
     extra_raw_model_outputs_by_k: dict[int, dict[str, Any]] | None = None,
     commit: bool = True,
     league_code: str | None = None,
+    pregame_only: bool = False,
 ) -> int:
     normalized_league, stores = _resolve_write_stores(db, league_code)
     del normalized_league
@@ -923,6 +933,8 @@ def _persist_prediction_rows(
     predicted_ht_id = int(result["predicted_winner_id"]) if result.get("predicted_winner_id") is not None else None
 
     now = dt.datetime.now(dt.UTC)
+    if pregame_only and not _before_start(game, now):
+        return 0
     primary_written = 0
 
     for store, league_id in stores:
@@ -1052,9 +1064,11 @@ def run_upcoming_predictions(
     skipped = 0
 
     for game in games:
-        if normalized == "nhl" and (
-            game.status not in {"Scheduled", "Pre-game"} or game.scheduled_time_utc is None
-            or game.scheduled_time_utc <= dt.datetime.now(dt.UTC)
+        if (
+            (normalized == "nhl" and game.status not in {"Scheduled", "Pre-game"})
+            or not _before_start(game, dt.datetime.now(dt.UTC))
+            or game.provider_final or game.provider_pending_final
+            or game.home_goal_count is not None or game.away_goal_count is not None
         ):
             skipped += 1
             continue
@@ -1091,6 +1105,7 @@ def run_upcoming_predictions(
             built["away_team"],
             result,
             league_code=normalized,
+            pregame_only=True,
         )
 
     return UpcomingRunStats(target_date=target_date, predictions_written=written, skipped_games=skipped)

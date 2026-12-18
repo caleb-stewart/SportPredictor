@@ -26,6 +26,9 @@ class LeagueTeamResponse(BaseModel):
 
 
 class TeamPerformanceStatsResponse(BaseModel):
+    final_wins: int = 0
+    final_losses: int = 0
+    final_ties: int = 0
     games_with_predictions: int
     resolved_games: int
     pending_games: int

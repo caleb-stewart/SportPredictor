@@ -12,7 +12,6 @@ from db.models import ChlGame, ChlPredictionRecord, ChlTeam
 from services.data_backend import CHL_LEAGUES, DataBackendError, require_supported_league_code
 from services.game_resolution import is_game_final, resolution_state
 from services.league_time import league_today as _shared_league_today
-from services.predictor import get_model_status
 
 SUPPORTED_LEAGUES = [
     {
@@ -65,19 +64,25 @@ def _league_id_for_code(league_code: str) -> int:
     return int(cfg["id"])
 
 
-def _league_code_for_id(league_id: int) -> str:
-    for code, cfg in CHL_LEAGUES.items():
-        if int(cfg["id"]) == int(league_id):
-            return code
-    raise UnknownLeagueError(f"Unsupported league id: {league_id}")
-
-
-def _active_model_version(league_code: str) -> str | None:
-    """Return the model version the UI/API should expose for this league."""
-
-    status = get_model_status(league_code=league_code)
-    version = status.get("model_version") if status.get("active") else None
-    return str(version) if version else None
+def _pregame_ids(league_id: int, game_ids: list[int] | None = None, *, consensus_only: bool = False):
+    """Keep one pregame run per game across model rotations, including its K breakdown."""
+    p, g = ChlPredictionRecord, ChlGame
+    order = (p.prediction_date.desc(), p.model_version.desc().nullslast())
+    if consensus_only:
+        # Match _choose_consensus_prediction even for runs without K=15.
+        order += (case((p.k_value == 15, 0), else_=1), p.k_value.desc(), p.id.desc())
+    rank = func.dense_rank().over(partition_by=(p.league_id, p.game_id), order_by=order)
+    stmt = (
+        select(p.id.label("row_id"), rank.label("pick_rank"))
+        .join(g, and_(g.league_id == p.league_id, g.game_id == p.game_id))
+        .where(p.league_id == league_id, p.prediction_date < g.scheduled_time_utc,
+               or_(p.created_at.is_(None), p.created_at < g.scheduled_time_utc),
+               p.prediction_date <= func.now())
+    )
+    if game_ids is not None:
+        stmt = stmt.where(p.game_id.in_(game_ids))
+    ranked = stmt.subquery()
+    return select(ranked.c.row_id).where(ranked.c.pick_rank == 1)
 
 
 def default_logo_url_for_provider(provider_team_id: int, league_code: str = "whl") -> str:
@@ -134,6 +139,8 @@ def _canonical_prediction_fields(
     predicted_id = getattr(record, "ensemble_predicted_winner_id", None)
     if predicted_id is None and home_probability is not None and away_probability is not None:
         predicted_id = home_team.id if home_team and home_probability >= away_probability else away_team.id if away_team else None
+    if predicted_id is None:
+        predicted_id = record.predicted_winner_id
     actual_id = getattr(record, "ensemble_actual_winner_id", None) or record.actual_winner_id
     ensemble_correct = getattr(record, "ensemble_correct", None)
     if ensemble_correct is None and actual_id is not None and predicted_id is not None:
@@ -194,6 +201,8 @@ def _game_date_value(item: dict[str, Any]) -> dt.date | None:
 def _scheduled_time_value(item: dict[str, Any]) -> dt.datetime:
     scheduled_time = item.get("scheduled_time_utc")
     if isinstance(scheduled_time, dt.datetime):
+        if scheduled_time.tzinfo is not None:
+            return scheduled_time.astimezone(dt.UTC).replace(tzinfo=None)
         return scheduled_time
     return dt.datetime.max
 
@@ -203,7 +212,7 @@ def _is_resolved(item: dict[str, Any]) -> bool:
 
 
 def _is_upcoming(item: dict[str, Any], as_of_date: dt.date) -> bool:
-    if _is_resolved(item):
+    if item.get("is_final"):
         return False
     game_date = _game_date_value(item)
     return game_date is not None and game_date >= as_of_date
@@ -302,21 +311,7 @@ def _query_consensus_prediction_rows(
     game_date_to: dt.date | None,
     team_db_id: int | None = None,
 ) -> list[dict[str, Any]]:
-    priority_expr = case(
-        (ChlPredictionRecord.k_value == 15, 0),
-        else_=1,
-    )
-    row_rank = func.row_number().over(
-        partition_by=(ChlPredictionRecord.league_id, ChlPredictionRecord.game_id),
-        order_by=(
-            priority_expr.asc(),
-            ChlPredictionRecord.k_value.desc(),
-            ChlPredictionRecord.prediction_date.desc().nullslast(),
-            ChlPredictionRecord.id.desc(),
-        ),
-    )
-
-    ranked_stmt = (
+    consensus_stmt = (
         select(
             ChlPredictionRecord.game_id.label("game_id"),
             ChlPredictionRecord.home_team_id.label("home_team_id"),
@@ -336,7 +331,6 @@ def _query_consensus_prediction_rows(
             ChlGame.away_goal_count.label("away_score"),
             ChlGame.provider_final.label("provider_final"),
             ChlGame.provider_pending_final.label("provider_pending_final"),
-            row_rank.label("row_rank"),
         )
         .join(
             ChlGame,
@@ -349,37 +343,19 @@ def _query_consensus_prediction_rows(
         .where(ChlGame.game_date.is_not(None))
     )
 
-    active_version = _active_model_version(_league_code_for_id(league_id))
-    if active_version:
-        ranked_stmt = ranked_stmt.where(ChlPredictionRecord.model_version == active_version)
+    consensus_stmt = consensus_stmt.where(ChlPredictionRecord.id.in_(_pregame_ids(league_id, consensus_only=True)))
 
     if game_date_from is not None:
-        ranked_stmt = ranked_stmt.where(ChlGame.game_date >= game_date_from)
+        consensus_stmt = consensus_stmt.where(ChlGame.game_date >= game_date_from)
     if game_date_to is not None:
-        ranked_stmt = ranked_stmt.where(ChlGame.game_date <= game_date_to)
+        consensus_stmt = consensus_stmt.where(ChlGame.game_date <= game_date_to)
     if team_db_id is not None:
-        ranked_stmt = ranked_stmt.where(
+        consensus_stmt = consensus_stmt.where(
             or_(
                 ChlPredictionRecord.home_team_id == team_db_id,
                 ChlPredictionRecord.away_team_id == team_db_id,
             )
         )
-
-    ranked_subquery = ranked_stmt.subquery("ranked_predictions")
-    consensus_stmt = select(
-        ranked_subquery.c.game_id,
-        ranked_subquery.c.home_team_id,
-        ranked_subquery.c.away_team_id,
-        ranked_subquery.c.predicted_winner_id,
-        ranked_subquery.c.actual_winner_id,
-        ranked_subquery.c.correct,
-        ranked_subquery.c.game_status,
-        ranked_subquery.c.game_period,
-        ranked_subquery.c.home_score,
-        ranked_subquery.c.away_score,
-        ranked_subquery.c.provider_final,
-        ranked_subquery.c.provider_pending_final,
-    ).where(ranked_subquery.c.row_rank == 1)
 
     rows = db.execute(consensus_stmt).mappings().all()
     normalized_rows: list[dict[str, Any]] = []
@@ -462,6 +438,23 @@ def _build_team_performance_items(
     return items
 
 
+def _attach_final_records(db, league_id, items, date_from, date_to):
+    teams = {item["team"]["provider_team_id"]: item["stats"] for item in items}
+    for stats in teams.values():
+        stats.update(final_wins=0, final_losses=0, final_ties=0)
+    g = ChlGame
+    for team, goals, opponent in ((g.home_team_id, g.home_goal_count, g.away_goal_count),
+                                  (g.away_team_id, g.away_goal_count, g.home_goal_count)):
+        counts = select(
+            team, func.count().filter(goals > opponent), func.count().filter(goals < opponent),
+            func.count().filter(goals == opponent),
+        ).where(_final_scores(league_id, date_from, date_to), team.in_(teams.keys())).group_by(team)
+        for provider_id, wins, losses, ties in db.execute(counts):
+            teams[provider_id]["final_wins"] += wins
+            teams[provider_id]["final_losses"] += losses
+            teams[provider_id]["final_ties"] += ties
+
+
 def list_team_performance(
     db: Session,
     league_code: str,
@@ -493,6 +486,7 @@ def list_team_performance(
         league_code=normalized_league,
         consensus_rows=consensus_rows,
     )
+    _attach_final_records(db, league_id, items, date_from, date_to)
 
     return {
         "league_code": normalized_league,
@@ -537,6 +531,7 @@ def get_team_performance(
         league_code=normalized_league,
         consensus_rows=consensus_rows,
     )
+    _attach_final_records(db, league_id, items, date_from, date_to)
 
     return {
         "league_code": normalized_league,
@@ -588,9 +583,7 @@ def _query_prediction_rows(
         .where(ChlPredictionRecord.league_id == league_id)
     )
 
-    active_version = _active_model_version(league_code)
-    if active_version:
-        stmt = stmt.where(ChlPredictionRecord.model_version == active_version)
+    stmt = stmt.where(ChlPredictionRecord.id.in_(_pregame_ids(league_id)))
 
     prediction_start, prediction_end = _prediction_datetime_bounds(prediction_date_from, prediction_date_to)
     if prediction_start:
@@ -927,33 +920,40 @@ def _serialize_game_fields(
     }
 
 
-def _nhl_next_slate(db: Session, as_of_date: dt.date, team_provider_id: int | None) -> list[dict[str, Any]]:
+def _game_without_pick(game, home, away, league_code):
+    return {
+        **_serialize_game_fields(game, home, away, league_code),
+        "prediction_timestamp": None,
+        "prediction_date": None,
+        "predictions_by_k": [],
+        "consensus_k_value": None,
+        "consensus_predicted_winner_db_team_id": None,
+        "consensus_predicted_winner_provider_team_id": None,
+        "consensus_predicted_winner_name": None,
+        "consensus_correct": None,
+        "resolved_count": 0,
+        "correct_count": 0,
+    }
+
+
+def _schedule(db, league_code, start, team_provider_id, *, end=None, first_day=False):
     conditions = [
-        ChlGame.league_id == _league_id_for_code("nhl"),
-        ChlGame.game_date >= as_of_date,
-        ChlGame.provider_final.is_not(True),
-        ChlGame.status.in_(("Scheduled", "Pre-game", "Live", "Awaiting final")),
+        ChlGame.league_id == _league_id_for_code(league_code),
+        ChlGame.game_date >= start,
+        ~_final_game_condition(),
+        func.lower(func.coalesce(ChlGame.status, "")).not_in(("canceled", "cancelled", "postponed", "suspended")),
     ]
+    if league_code == "nhl":
+        conditions.append(ChlGame.status.in_(("Scheduled", "Pre-game", "Live", "Awaiting final")))
     if team_provider_id is not None:
         conditions.append(or_(ChlGame.home_team_id == team_provider_id, ChlGame.away_team_id == team_provider_id))
-    first_date = select(func.min(ChlGame.game_date)).where(*conditions).scalar_subquery()
-    rows = db.execute(_game_with_teams_query().where(*conditions, ChlGame.game_date == first_date)).all()
-    return [
-        {
-            **_serialize_game_fields(game, home_team, away_team, "nhl"),
-            "prediction_timestamp": None,
-            "prediction_date": None,
-            "predictions_by_k": [],
-            "consensus_k_value": None,
-            "consensus_predicted_winner_db_team_id": None,
-            "consensus_predicted_winner_provider_team_id": None,
-            "consensus_predicted_winner_name": None,
-            "consensus_correct": None,
-            "resolved_count": 0,
-            "correct_count": 0,
-        }
-        for game, home_team, away_team in rows
-    ]
+    if end is not None:
+        conditions.append(ChlGame.game_date <= end)
+    if first_day:
+        first_date = select(func.min(ChlGame.game_date)).where(*conditions).scalar_subquery()
+        conditions.append(ChlGame.game_date == first_date)
+    rows = db.execute(_game_with_teams_query().where(*conditions)).all()
+    return [_game_without_pick(*row, league_code) for row in rows]
 
 
 def get_next_predicted_slate(
@@ -968,7 +968,7 @@ def get_next_predicted_slate(
     normalized_league = _ensure_league(league_code)
     effective_as_of = as_of_date or _league_today(normalized_league)
 
-    scheduled = _nhl_next_slate(db, effective_as_of, team_provider_id) if normalized_league == "nhl" else []
+    scheduled = _schedule(db, normalized_league, effective_as_of, team_provider_id, first_day=True)
     slate_date = scheduled[0]["game_date"] if scheduled else None
     rows = _query_prediction_rows(
         db,
@@ -1041,7 +1041,10 @@ def list_upcoming_predictions(
         team_provider_id=team_provider_id,
     )
     items = _aggregate_predicted_games(rows, league_code=normalized_league)
-    filtered = _sort_for_upcoming([item for item in items if _is_upcoming(item, effective_as_of)])
+    scheduled = _schedule(db, normalized_league, max(effective_as_of, effective_game_date_from),
+                          team_provider_id, end=game_date_to)
+    picks = {item["game_id"]: item for item in items}
+    filtered = _sort_for_upcoming([picks.get(item["game_id"], item) for item in scheduled])
     filtered = _apply_prediction_detail_options(
         filtered,
         include_k_breakdown=include_k_breakdown,
@@ -1069,30 +1072,34 @@ def list_prediction_results(
     if result not in VALID_RESOLVED_RESULTS:
         raise ValueError(f"Unsupported result filter: {result}")
 
-    rows = _query_prediction_rows(
-        db,
-        normalized_league,
-        prediction_date_from=None,
-        prediction_date_to=None,
-        game_date_from=game_date_from,
-        game_date_to=game_date_to,
-        team_provider_id=team_provider_id,
+    if sort not in VALID_SORTS:
+        raise ValueError(f"Unsupported sort: {sort}")
+    league_id = _league_id_for_code(normalized_league)
+    team_db_id = _resolve_team_db_id_for_league(db, league_id=league_id, team_provider_id=team_provider_id)
+    if team_provider_id is not None and team_db_id is None:
+        return _build_prediction_page([], limit=limit, offset=offset)
+    base = _consensus_results_base_stmt(
+        league_id=league_id, team_db_id=team_db_id, result=result,
+        game_date_from=game_date_from, game_date_to=game_date_to,
     )
-    items = _aggregate_predicted_games(rows, league_code=normalized_league)
-    resolved_items = [item for item in items if _is_resolved(item)]
-
-    if result == "correct":
-        resolved_items = [item for item in resolved_items if item.get("consensus_correct") is True]
-    elif result == "incorrect":
-        resolved_items = [item for item in resolved_items if item.get("consensus_correct") is False]
-
-    resolved_items = _sort_predicted_games(resolved_items, sort=sort)
-    resolved_items = _apply_prediction_detail_options(
-        resolved_items,
-        include_k_breakdown=include_k_breakdown,
+    total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
+    direction = asc if sort.endswith("_asc") else desc
+    key = ChlGame.game_date
+    if sort.startswith("prediction_date"):
+        pick = aliased(ChlPredictionRecord)
+        key = (select(func.max(pick.prediction_date))
+               .where(pick.league_id == league_id, pick.game_id == ChlGame.game_id,
+                      pick.prediction_date < ChlGame.scheduled_time_utc, pick.prediction_date <= func.now(),
+                      or_(pick.created_at.is_(None), pick.created_at < ChlGame.scheduled_time_utc))
+               .correlate(ChlGame).scalar_subquery())
+    ids = db.scalars(base.order_by(direction(key).nullslast(), direction(ChlGame.game_id))
+                     .limit(limit).offset(offset)).all()
+    games = _result_games(db, normalized_league, ids)
+    items = _apply_prediction_detail_options(
+        games, include_k_breakdown=include_k_breakdown,
         include_raw_model_outputs=include_k_breakdown and include_raw_model_outputs,
     )
-    return _build_prediction_page(resolved_items, limit=limit, offset=offset)
+    return {"items": items, "total": total, "limit": limit, "offset": offset, "has_more": offset + limit < total}
 
 
 def _resolve_team_db_id_for_league(
@@ -1113,14 +1120,7 @@ def _resolve_team_db_id_for_league(
     return int(team) if team is not None else None
 
 
-def _consensus_results_base_stmt(
-    *,
-    league_id: int,
-    team_db_id: int | None,
-    result: str,
-    game_date_from: dt.date | None,
-    game_date_to: dt.date | None,
-):
+def _final_game_condition():
     status_token = func.lower(func.trim(func.coalesce(ChlGame.status, "")))
     period_token = func.lower(func.trim(func.coalesce(ChlGame.period, "")))
     final_status_condition = or_(
@@ -1130,51 +1130,52 @@ def _consensus_results_base_stmt(
         period_token.in_(["4", "5", "6", "final", "final/ot", "final/so"]),
         period_token.like("final%"),
     )
-    final_game_condition = and_(
+    return and_(
         or_(
             ChlGame.provider_final.is_(True),
-            and_(ChlGame.provider_final.is_(None), final_status_condition),
+            and_(
+                ChlGame.provider_final.is_(None), final_status_condition,
+                status_token.not_in(("live", "end", "end of game", "awaiting final", "pending final")),
+                ~status_token.like("%in progress%"),
+                ~status_token.like("%:% ot%"),
+            ),
         ),
         or_(ChlGame.provider_pending_final.is_(None), ChlGame.provider_pending_final.is_(False)),
     )
-    stmt = (
-        select(ChlPredictionRecord.game_id, ChlGame.game_date)
-        .join(
-            ChlGame,
-            and_(
-                ChlGame.game_id == ChlPredictionRecord.game_id,
-                ChlGame.league_id == ChlPredictionRecord.league_id,
-            ),
-        )
-        .where(ChlPredictionRecord.league_id == league_id)
-        .where(ChlPredictionRecord.k_value == 15)
-        .where(func.coalesce(ChlPredictionRecord.ensemble_correct, ChlPredictionRecord.correct).is_not(None))
-        .where(final_game_condition)
-        .where(ChlGame.game_date.is_not(None))
-    )
 
-    active_version = _active_model_version(_league_code_for_id(league_id))
-    if active_version:
-        stmt = stmt.where(ChlPredictionRecord.model_version == active_version)
 
-    if game_date_from:
-        stmt = stmt.where(ChlGame.game_date >= game_date_from)
-    if game_date_to:
-        stmt = stmt.where(ChlGame.game_date <= game_date_to)
+def _final_scores(league_id, date_from, date_to):
+    conditions = [
+        ChlGame.league_id == league_id, ChlGame.game_date.is_not(None), _final_game_condition(),
+        ChlGame.home_goal_count.is_not(None), ChlGame.away_goal_count.is_not(None),
+    ]
+    if date_from:
+        conditions.append(ChlGame.game_date >= date_from)
+    if date_to:
+        conditions.append(ChlGame.game_date <= date_to)
+    return and_(*conditions)
 
+
+def _consensus_results_base_stmt(
+    *,
+    league_id: int,
+    team_db_id: int | None,
+    result: str,
+    game_date_from: dt.date | None,
+    game_date_to: dt.date | None,
+):
+    stmt = select(ChlGame.game_id, ChlGame.game_date).where(_final_scores(league_id, game_date_from, game_date_to))
     if team_db_id is not None:
-        stmt = stmt.where(
-            or_(
-                ChlPredictionRecord.home_team_id == team_db_id,
-                ChlPredictionRecord.away_team_id == team_db_id,
-            )
+        provider_id = select(ChlTeam.hockeytech_id).where(
+            ChlTeam.id == team_db_id, ChlTeam.league_id == league_id
+        ).scalar_subquery()
+        stmt = stmt.where(or_(ChlGame.home_team_id == provider_id, ChlGame.away_team_id == provider_id))
+    if result != "all":
+        p = ChlPredictionRecord
+        stmt = stmt.join(p, and_(p.game_id == ChlGame.game_id, p.league_id == ChlGame.league_id)).where(
+            p.id.in_(_pregame_ids(league_id, consensus_only=True)),
+            func.coalesce(p.ensemble_correct, p.correct).is_(result == "correct"),
         )
-
-    if result == "correct":
-        stmt = stmt.where(func.coalesce(ChlPredictionRecord.ensemble_correct, ChlPredictionRecord.correct).is_(True))
-    elif result == "incorrect":
-        stmt = stmt.where(func.coalesce(ChlPredictionRecord.ensemble_correct, ChlPredictionRecord.correct).is_(False))
-
     return stmt
 
 
@@ -1216,7 +1217,7 @@ def _fetch_consensus_game_ids_for_days(
     rows = (
         db.execute(
             base_stmt.where(ChlGame.game_date.in_(day_keys))
-            .with_only_columns(ChlPredictionRecord.game_id)
+            .with_only_columns(ChlGame.game_id)
             .distinct()
         )
         .scalars()
@@ -1265,11 +1266,22 @@ def _query_prediction_rows_for_game_ids(
         .order_by(desc(ChlPredictionRecord.prediction_date), desc(ChlPredictionRecord.id))
     )
 
-    active_version = _active_model_version(_league_code_for_id(league_id))
-    if active_version:
-        stmt = stmt.where(ChlPredictionRecord.model_version == active_version)
-
+    stmt = stmt.where(ChlPredictionRecord.id.in_(_pregame_ids(league_id, game_ids)))
     return db.execute(stmt).all()
+
+
+def _result_games(db, league_code, game_ids):
+    league_id = _league_id_for_code(league_code)
+    rows = _query_prediction_rows_for_game_ids(db, league_id=league_id, game_ids=game_ids)
+    games = {game["game_id"]: game for game in _aggregate_predicted_games(rows, league_code=league_code)}
+    missing = set(game_ids) - games.keys()
+    if missing:
+        scores = db.execute(_game_with_teams_query().where(
+            ChlGame.league_id == league_id, ChlGame.game_id.in_(missing)
+        ))
+        for game, home, away in scores:
+            games[game.game_id] = _game_without_pick(game, home, away, league_code)
+    return [games[key] for key in game_ids if key in games]
 
 
 def list_prediction_results_by_day(
@@ -1356,12 +1368,7 @@ def list_prediction_results_by_day(
         }
 
     game_ids = _fetch_consensus_game_ids_for_days(db, base_stmt, day_keys=day_keys)
-    rows = _query_prediction_rows_for_game_ids(
-        db,
-        league_id=league_id,
-        game_ids=game_ids,
-    )
-    games = _aggregate_predicted_games(rows, league_code=normalized_league)
+    games = _result_games(db, normalized_league, game_ids)
     games = _apply_prediction_detail_options(
         games,
         include_k_breakdown=include_k_breakdown,
@@ -1436,68 +1443,12 @@ def list_recent_result_days(
     normalized_league = _ensure_league(league_code)
     effective_as_of = as_of_date or _league_today(normalized_league)
 
-    rows = _query_prediction_rows(
-        db,
-        normalized_league,
-        prediction_date_from=None,
-        prediction_date_to=None,
-        game_date_from=None,
-        game_date_to=effective_as_of,
-        team_provider_id=team_provider_id,
+    page = list_prediction_results_by_day(
+        db, normalized_league, game_date_from=None, game_date_to=effective_as_of,
+        team_provider_id=team_provider_id, result="all", page=1, days_per_page=days,
+        include_k_breakdown=include_k_breakdown, include_raw_model_outputs=include_raw_model_outputs,
     )
-    items = _aggregate_predicted_games(rows, league_code=normalized_league)
-    items = _apply_prediction_detail_options(
-        items,
-        include_k_breakdown=include_k_breakdown,
-        include_raw_model_outputs=include_k_breakdown and include_raw_model_outputs,
-    )
-
-    grouped: dict[dt.date, list[dict[str, Any]]] = defaultdict(list)
-    for item in items:
-        game_date = _game_date_value(item)
-        if game_date is None or game_date > effective_as_of:
-            continue
-        if not _is_resolved(item):
-            continue
-        grouped[game_date].append(item)
-
-    day_rows: list[dict[str, Any]] = []
-    for game_date in sorted(grouped.keys(), reverse=True)[:days]:
-        games = sorted(grouped[game_date], key=lambda row: (_scheduled_time_value(row), int(row["game_id"])))
-        resolved_games = [game for game in games if _is_resolved(game)]
-        resolved_games_count = len(resolved_games)
-        correct_games_count = sum(1 for game in resolved_games if game.get("consensus_correct") is True)
-        resolved_predictions_count = sum(int(game.get("resolved_predictions_count") or 0) for game in games)
-        correct_predictions_count = sum(int(game.get("correct_predictions_count") or 0) for game in games)
-        accuracy_pct = (
-            round((correct_games_count / resolved_games_count) * 100.0, 2)
-            if resolved_games_count > 0
-            else None
-        )
-        day_rows.append(
-            {
-                "game_date": game_date,
-                "games_count": len(games),
-                "resolved_games_count": resolved_games_count,
-                "correct_games_count": correct_games_count,
-                "resolved_predictions_count": resolved_predictions_count,
-                "correct_predictions_count": correct_predictions_count,
-                "live_games_count": sum(1 for game in games if game.get("resolution_state") == "live"),
-                "awaiting_final_games_count": sum(1 for game in games if game.get("resolution_state") == "awaiting_final"),
-                "scheduled_games_count": sum(1 for game in games if game.get("resolution_state") == "scheduled"),
-                # Backward-compatible aliases.
-                "resolved_count": resolved_games_count,
-                "correct_count": correct_games_count,
-                "accuracy_pct": accuracy_pct,
-                "games": games,
-            }
-        )
-
-    return {
-        "league_code": normalized_league,
-        "as_of_date": effective_as_of,
-        "days": day_rows,
-    }
+    return {"league_code": normalized_league, "as_of_date": effective_as_of, "days": page["items"]}
 
 
 def _build_daily_summary(prediction_date: dt.date, games: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1646,22 +1597,9 @@ def get_game_detail(db: Session, league_code: str, game_id: int) -> dict[str, An
         .join(predicted_team, predicted_team.id == ChlPredictionRecord.predicted_winner_id, isouter=True)
         .join(actual_team, actual_team.id == ChlPredictionRecord.actual_winner_id, isouter=True)
         .where(ChlPredictionRecord.league_id == league_id, ChlPredictionRecord.game_id == game_id)
+        .where(ChlPredictionRecord.id.in_(_pregame_ids(league_id, [game_id])))
         .order_by(asc(ChlPredictionRecord.k_value))
     ).all()
-
-    active_version = _active_model_version(normalized_league)
-    if active_version:
-        prediction_rows = db.execute(
-            select(ChlPredictionRecord, predicted_team, actual_team)
-            .join(predicted_team, predicted_team.id == ChlPredictionRecord.predicted_winner_id, isouter=True)
-            .join(actual_team, actual_team.id == ChlPredictionRecord.actual_winner_id, isouter=True)
-            .where(
-                ChlPredictionRecord.league_id == league_id,
-                ChlPredictionRecord.game_id == game_id,
-                ChlPredictionRecord.model_version == active_version,
-            )
-            .order_by(asc(ChlPredictionRecord.k_value))
-        ).all()
 
     predictions_by_k: list[dict[str, Any]] = []
     for record, predicted, actual in prediction_rows:

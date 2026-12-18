@@ -62,15 +62,18 @@ def resolution_state(
         return "final"
     if final_flag is False and is_final_status(status):
         return "awaiting_final"
-    if is_final_status(status) or is_final_status(period):
-        return "final"
     if is_awaiting_final_status(status):
         return "awaiting_final"
 
     status_token = _status_token(status)
     period_token = _status_token(period)
+    if status_token == "live" or "in progress" in status_token or (":" in status_token and " ot" in status_token):
+        return "live"
+    if final_flag is not False and (is_final_status(status) or is_final_status(period)):
+        return "final"
     if (
         status_token in {"scheduled", "not started", "pre-game", "pregame"}
+        or status_token.endswith(("am", "pm"))
         or period_token in {"", "0"}
     ) and home_score is None and away_score is None:
         return "scheduled"

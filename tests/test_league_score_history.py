@@ -1,0 +1,109 @@
+"""Exercise the real result queries with overlapping provider IDs and model rotation."""
+
+import datetime as dt
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.orm import Session
+
+from db.models import ChlGame, ChlPredictionRecord, ChlTeam
+from services import leagues, prediction_pipeline
+
+
+@compiles(JSONB, "sqlite")
+def _json_type(*args, **kwargs):
+    return "JSON"
+
+
+DAY = dt.date(2025, 1, 10)
+START = dt.datetime(2025, 1, 10, 20, tzinfo=dt.UTC)
+
+
+@pytest.fixture()
+def db():
+    engine = create_engine("sqlite://")
+    for model in (ChlTeam, ChlGame, ChlPredictionRecord):
+        model.__table__.create(engine)
+    with Session(engine) as session:
+        for league in (1, 4):
+            for n in (1, 2):
+                session.add(ChlTeam(id=league * 10 + n, league_id=league,
+                                    name=f"Team {league}-{n}", hockeytech_id=n))
+            for n, status in enumerate(("Final", "Final OT", "Live", "Awaiting final", "Scheduled"), 1):
+                session.add(ChlGame(
+                    league_id=league, game_id=n, game_date=DAY if n != 2 else DAY - dt.timedelta(days=1),
+                    scheduled_time_utc=START if n != 2 else None, status=status,
+                    provider_final=True if n in (1, 4) else None, provider_pending_final=n == 4,
+                    home_team_id=1, away_team_id=2,
+                    home_goal_count=3 if n < 5 else None, away_goal_count=0 if n < 5 else None,
+                ))
+        for version, hours, correct in (("old", -3, False), ("chosen", -1, True),
+                                         ("at-start", 0, False), ("late", 1, False), ("backfill", -0.5, False)):
+            for k in (10, 15):
+                session.add(ChlPredictionRecord(
+                    league_id=1, game_id=1, home_team_id=11, away_team_id=12,
+                    model_version=version, k_value=k, prediction_date=START + dt.timedelta(hours=hours),
+                    created_at=START if version == "backfill" else None,
+                    predicted_winner_id=11 if correct else 12, actual_winner_id=11, correct=correct,
+                ))
+        session.commit()
+        yield session
+    engine.dispose()
+
+
+def results(db, league, result="all", **kwargs):
+    return leagues.list_prediction_results_by_day(
+        db, league, game_date_from=None, game_date_to=None, team_provider_id=1,
+        result=result, days_per_page=1, include_k_breakdown=True, **kwargs,
+    )
+
+
+def test_score_only_games_do_not_generate_grades_or_cross_leagues(db):
+    page = results(db, "nhl", page=1)
+    assert page["total_days"] == 2
+    day = page["items"][0]
+    assert day["games_count"] == 1
+    assert day["resolved_games_count"] == 0 and day["accuracy_pct"] is None
+    game, = day["games"]
+    assert game["home_team"]["name"] == "Team 4-1"
+    assert game["final_score"] == {"home": 3, "away": 0}
+    assert game["predictions_by_k"] == [] and game["consensus_correct"] is None
+    assert results(db, "nhl", "incorrect", page=1)["total_days"] == 0
+    assert results(db, "nhl", page=2)["items"][0]["games"][0]["game_id"] == 2
+    recent = leagues.list_recent_result_days(db, "nhl", days=3, team_provider_id=None, as_of_date=DAY)
+    assert len(recent["days"]) == 2
+
+
+def test_pregame_run_is_consistent_across_filters_details_and_team_totals(db):
+    day = results(db, "whl", "correct", page=1)["items"][0]
+    assert day["accuracy_pct"] == 100 and day["resolved_games_count"] == 1
+    assert results(db, "whl", "incorrect", page=1)["total_days"] == 0
+    detail = leagues.get_game_detail(db, "whl", 1)
+    for game in (day["games"][0], detail):
+        assert [row["model_version"] for row in game["predictions_by_k"]] == ["chosen", "chosen"]
+        assert game["consensus_correct"] is True
+    assert leagues.get_game_detail(db, "nhl", 1)["predictions_by_k"] == []
+    for league, graded in (("whl", 1), ("nhl", 0)):
+        item = leagues.get_team_performance(db, league, team_provider_id=1, date_from=None, date_to=None)["item"]
+        assert item["stats"]["final_wins"] == 2 and item["stats"]["resolved_games"] == graded
+        page = leagues.list_prediction_results(
+            db, league, game_date_from=None, game_date_to=None, team_provider_id=2,
+            result="all", sort="prediction_date_desc", limit=1, offset=0,
+        )
+        assert page["total"] == 2 and page["has_more"]
+
+
+def test_schedule_includes_unpredicted_games_and_excludes_finals(db):
+    for league in ("nhl", "whl"):
+        slate = leagues.get_next_predicted_slate(db, league, as_of_date=DAY, team_provider_id=1)
+        assert {game["game_id"] for game in slate["games"]} == {3, 4, 5}
+        assert slate["predictions_count"] == 0
+
+
+def test_whl_skips_started_game_before_generating_new_picks(db, monkeypatch):
+    game = db.query(ChlGame).filter_by(league_id=1, game_id=5).one()
+    monkeypatch.setattr(prediction_pipeline, "get_upcoming_games", lambda *args, **kwargs: [game])
+    run = prediction_pipeline.run_upcoming_predictions(db, DAY, "whl", refresh_schedule=False)
+    assert run.skipped_games == 1 and run.predictions_written == 0
