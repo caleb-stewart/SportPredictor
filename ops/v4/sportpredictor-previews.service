@@ -1,0 +1,10 @@
+[Unit]
+Description=Save pregame V4 estimates and private paired NHL forecasts
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/preview-worker/current/ops/v4/previews.sh
+TimeoutStartSec=4min

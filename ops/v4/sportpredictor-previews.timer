@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh V4 previews after the private game snapshot
+
+[Timer]
+OnCalendar=*-*-* *:07,17,27,37,47,57:00 UTC
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
