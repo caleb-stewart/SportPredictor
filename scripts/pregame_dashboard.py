@@ -9,7 +9,43 @@ import pandas as pd
 
 from scripts.offseason_replay import verify
 from scripts.pregame_audit import snapshot
-from services.pregame_models import confidence
+from services.pregame_models import LEVELS, confidence
+
+
+def uncertainty(frame, label):
+    """Resample weeks jointly for kept and skipped games, including weeks with no selections."""
+    p = frame[label].to_numpy()
+    correct = (p >= 0.5) == frame.home_win.to_numpy()
+    q = np.maximum(p, 1 - p)
+    weeks = pd.to_datetime(frame.game_date).dt.to_period("W")
+    w = weeks.nunique()
+    if w < 8:
+        return [None] * len(LEVELS)
+    draws = np.random.default_rng(42).multinomial(w, np.full(w, 1 / w), size=5000)
+    out = []
+    for cut in LEVELS:
+        keep = q >= cut
+        values = np.column_stack([keep, ~keep, keep & correct, ~keep & correct, keep * q])
+        blocks = pd.DataFrame(values, index=frame.index).groupby(weeks).sum().to_numpy()
+        if min(np.count_nonzero(blocks[:, 0]), np.count_nonzero(blocks[:, 1])) < 8:
+            out.append(None)
+            continue
+        samples = draws @ blocks
+        n, m, h, g, total = samples[(samples[:, 0] > 0) & (samples[:, 1] > 0)].T
+        if len(n) < 4900:
+            out.append(None)
+            continue
+        a, b = correct[keep].mean(), correct[~keep].mean()
+        out.append(
+            {
+                "weeks": w,
+                "difference": float(a - b),
+                "gap": float(a - q[keep].mean()),
+                "difference_range": np.quantile(h / n - g / m, [0.025, 0.975]).tolist(),
+                "gap_range": np.quantile((h - total) / n, [0.025, 0.975]).tolist(),
+            }
+        )
+    return out
 
 
 def dashboard(root, study, dest, *, live=False):
@@ -21,7 +57,9 @@ def dashboard(root, study, dest, *, live=False):
         history = pd.concat(
             [
                 pd.read_csv(
-                    model / f"{key}.csv", index_col="game_id", usecols=["game_id", "home_win", "year", name]
+                    model / f"{key}.csv",
+                    index_col="game_id",
+                    usecols=["game_id", "game_date", "home_win", "year", name],
                 )
                 for key in ("development", "evaluation")
             ]
@@ -31,10 +69,12 @@ def dashboard(root, study, dest, *, live=False):
         for period, df in [("recent", scores), *scores.groupby("year")]:
             sample = info["recent"] if period == "recent" else info["years"][str(period)]
             for k, v in sample["confidence"].items():
+                v["uncertainty"] = uncertainty(df, k)
                 reference = confidence(df, k)["all"]
                 assert reference["correct"] == v["all"]["correct"] == sample["scores"][k]["correct"]
                 np.testing.assert_allclose(reference["predicted"], v["all"]["predicted"], atol=1e-10)
         result[league] = {
+            "overall": confidence(history, "v4") | {"uncertainty": uncertainty(history, "v4")},
             "recent": info["recent"],
             **info["years"],
             "history": {str(y): confidence(g, "v4") for y, g in history.groupby("year")},

@@ -32,14 +32,14 @@ button{padding:0;background:none;border:none;color:#00665c;text-decoration:under
 <section class="hero" id="totals" aria-live="polite"></section>
 <section><div class="pad"><h2>Winner picks on identical games</h2><p class="sub">Select a method to see its forecast confidence below. Net changes compare each row with private V4. Lower log loss is better.</p><p class="note" id="delta"></p></div>
 <div class="scroll" tabindex="0"><table><thead><tr><th>Method</th><th>Correct</th><th>Accuracy</th><th>Net picks</th><th>Close games</th><th>Log loss</th><th>Brier</th></tr></thead><tbody id="methods"></tbody></table></div></section>
-<section><div class="pad"><h2>Was confidence justified?</h2><p class="sub" id="filter"></p></div>
+<section><div class="pad"><h2>Was confidence justified?</h2><p class="sub" id="filter"></p><p class="note" id="range"></p></div>
 <div class="scroll" tabindex="0"><table><thead><tr><th>Favorite probability</th><th>Share</th><th>Correct</th><th>Predicted</th><th>Won</th><th>Gap (pp)</th></tr></thead><tbody id="bands"></tbody></table></div></section>
-<section><div class="pad"><h2>How stable was the cutoff over 12 seasons?</h2><p class="sub" id="historyLabel"></p></div>
+<section><div class="pad"><h2>How stable was the cutoff over 12 seasons?</h2><p class="sub" id="historyLabel"></p><p class="note" id="overall"></p></div>
 <div class="scroll" tabindex="0"><table><thead><tr><th>Season</th><th>Share</th><th>Correct</th><th>Predicted</th><th>Won</th><th>Gap (pp)</th></tr></thead><tbody id="history"></tbody></table></div></section>
 <section class="pad"><details><summary>Study design and limitations</summary>
 <p>Each replay uses previous seasons to fit, then updates player histories from strictly earlier dates. The last eight scheduled team games estimate who will play. Fewer than five usable boxes on either side means keeping V4 unchanged. Confirmed pregame lineups are evaluated separately on the Home Lab.</p>
 <p>The close models train and act only when V4 assigns the home side 45–55%, inclusive. All other predictions stay fixed. Skater estimates include scoring, depth, team shots conceded while dressed and how often pairs dressed together. The goalie projection combines earlier saves and seven-day workload.</p>
-<p>Reported 95% ranges resample whole weeks 5,000 times and account for seven comparisons in the selected period. These seasons have been inspected before. Independent future games are needed to test improvements. Confidence groups use each model’s own probabilities and can cover different games.</p>
+<p>Reported 95% ranges resample whole weeks 5,000 times. The winner comparison accounts for seven models. Confidence ranges use percentiles for each cutoff separately, with at least eight weeks represented in each group. Repeated searches and season changes can increase uncertainty. These seasons have been inspected before. Independent future games are needed to test improvements. Confidence groups use each model’s own probabilities and can cover different games.</p>
 </details></section>
 <footer>Official statistics provided by the <a href="https://leaguestat.com">Western Hockey League</a>, powered by <a href="https://hockeytech.com">HockeyTech</a>. NHL inputs include NHL GameCenter and <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a>.</footer>
 </main>
@@ -73,6 +73,10 @@ function render(){
  }).join('');
  $('filter').textContent=names[k]+' kept '+pct(a.coverage)+' of games at '+cut+' or higher. On those same games V4 got '+num(a.v4_correct||0)+' right. A negative gap means wins fell short of the forecast.';
  $('bands').innerHTML=band('Selected ≥ '+cut,a,true)+band('Below '+cut,z)+c.bands.map((v,j)=>band(['50 to <55%','55 to <60%','60 to <70%','70% and up'][j],v)).join('');
+ const spread=v=>v?('The selected group’s win rate minus the rest was '+sign(Number((100*v.difference).toFixed(2)))+' percentage points (95% range '+v.difference_range.map(a=>(100*a).toFixed(2)).join(' to ')+'). Their win rate minus predicted confidence was '+sign(Number((100*v.gap).toFixed(2)))+' points (95% range '+v.gap_range.map(a=>(100*a).toFixed(2)).join(' to ')+').'):'Too few weeks to estimate both groups.';
+ $('range').textContent=spread(c.uncertainty[i]);
+ const all=data[l].overall,agg=all.selected[i];
+ $('overall').textContent='Over 12 seasons V4 got '+ratio(agg)+' right ('+pct(agg.accuracy)+') at this cutoff, covering '+pct(agg.coverage)+' of games. '+spread(all.uncertainty[i]);
  $('historyLabel').textContent='Private V4 at '+cut+' or higher, independent of the model selector. The last season is partial.';
  $('history').innerHTML=Object.entries(data[l].history).reverse().map(([y,v])=>band(y+'–'+String(Number(y)+1).slice(-2),v.selected[i],p===y)).join('');
 }
