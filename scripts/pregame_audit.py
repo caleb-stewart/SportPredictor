@@ -188,3 +188,63 @@ def snapshot(root):
             "minutes": [round(min(timing) / 60, 1), round(max(timing) / 60, 1)] if timing else [],
         }
     return output
+
+
+def rebuild_inputs(root):
+    """Rebuild the stored player vectors using only boxes available at issuance."""
+    import joblib
+    import numpy as np
+    import pandas as pd
+
+    from scripts.offseason_replay import verify
+    from scripts.player_trial import earlier_boxes
+    from scripts.shadow_hockey_v4 import upcoming
+    from scripts.v4_daily import prior_results
+    from services.pregame_strength import projections
+
+    daily = root / "daily/20261214"
+    verify(root)
+    counts = {}
+    for league in ("nhl", "whl"):
+        frozen = joblib.load(root / f"models/20261214/{league}/private.joblib")
+        grouped = {}
+        for path in sorted((daily / "pregame-trial").glob(f"{league}-*.json")):
+            item = json.loads(path.read_bytes())
+            detail = item["detail"]
+            key = (item["game_date"], detail["current_schedule"], detail["box_digest"])
+            grouped.setdefault(key, []).append(item)
+        counts[league] = 0
+        for (date, schedule, digest), records in grouped.items():
+            now = min(dt.datetime.fromisoformat(r["issued"]) for r in records)
+            day = dt.date.fromisoformat(date)
+            rows = archive(daily / "schedules", schedule)
+            history, missing = prior_results(rows, league, dt.date.fromisoformat(frozen["through"]), day)
+            if missing:
+                raise ValueError("Unresolved prior results at forecast time")
+            past = (
+                pd.concat([frozen["games"], history], ignore_index=True)
+                if not history.empty
+                else frozen["games"]
+            )
+            past = past[past.year >= 2025]
+            boxes, sha = earlier_boxes(daily, league, set(past.game_id), now)
+            if sha != digest or any(len(boxes) != item["detail"]["boxes"] for item in records):
+                raise ValueError("Historical box set changed")
+            ids = {item["game_id"] for item in records}
+            targets = upcoming(
+                [g for g in rows if g["game_id"] in ids and g["game_date"] == date],
+                league,
+                now,
+                day - dt.timedelta(days=1),
+            )
+            if len(targets) != len(records):
+                raise ValueError("Incomplete original slate")
+            regenerated = projections(past, boxes, league, targets)
+            for item in records:
+                values = regenerated.loc[item["game_id"]].to_dict()
+                if values.keys() != item["extra"].keys():
+                    raise ValueError("Player feature names changed")
+                for k, v in values.items():
+                    np.testing.assert_allclose(v, item["extra"][k], rtol=0, atol=1e-13)
+                counts[league] += 1
+    return counts

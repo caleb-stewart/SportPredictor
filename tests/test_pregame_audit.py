@@ -82,3 +82,60 @@ def test_check_original_goalie_marker_and_time(tmp_path):
     teams["home"]["starter"] = 42
     with pytest.raises(ValueError, match="starter"):
         confirmed(lineup, pick, tmp_path)
+
+
+def test_rebuild_uses_original_schedule_and_rejects_changed_box_history(tmp_path, monkeypatch):
+    import joblib
+    import pandas as pd
+
+    from scripts import offseason_replay, player_trial
+    from scripts.pregame_audit import rebuild_inputs
+
+    daily = tmp_path / "daily/20261214"
+    folder = daily / "pregame-trial"
+    folder.mkdir(parents=True)
+    _, trial, _, row = sample()
+    row.update(
+        league_id=4,
+        provider_final=False,
+        provider_pending_final=False,
+        home_goal_count=None,
+        away_goal_count=None,
+    )
+    key = preserve(daily / "schedules", [row])
+    trial["detail"].update(current_schedule=key, box_digest="saved", boxes=0)
+    trial["extra"] = {
+        "usable": False,
+        "production": 0.0,
+        "depth": 0.0,
+        "suppression": 0.0,
+        "familiarity": 0.0,
+        "rotation_saves": 0.0,
+        "workload": 0.0,
+    }
+    path = folder / "nhl-8.json"
+    path.write_text(json.dumps(trial))
+    past = pd.DataFrame(
+        [
+            {
+                "game_id": 7,
+                "game_date": pd.Timestamp("2026-12-13"),
+                "year": 2026,
+                "home_team_id": 1,
+                "away_team_id": 2,
+            }
+        ]
+    )
+    monkeypatch.setattr(offseason_replay, "verify", lambda root: {})
+    monkeypatch.setattr(joblib, "load", lambda path: {"through": "2026-12-14", "games": past})
+
+    def earlier(daily, league, ids, now):
+        assert ids == {7} and league == "nhl" and now.isoformat() == trial["issued"]
+        return {}, "saved"
+
+    monkeypatch.setattr(player_trial, "earlier_boxes", earlier)
+    assert rebuild_inputs(tmp_path) == {"nhl": 1, "whl": 0}
+    trial["detail"]["box_digest"] = "changed"
+    path.write_text(json.dumps(trial))
+    with pytest.raises(ValueError, match="box set"):
+        rebuild_inputs(tmp_path)

@@ -53,7 +53,7 @@ Private release `a89b3f65dc54e8d7bdef8f7223a171703960108a` keeps the ordinary te
 
 The new pregame-trial files and the existing lineup study measure different questions. The former stores model predictions using prior games. The latter waits for explicitly marked starters. Final scores settle winner picks. Separate postgame starter verification may take longer, with an hour between attempts when the provider has not set the flags. Unknown players stay unknown. The [daily operating guide](v4-operations.md) covers backups and rollback. Disable and stop the additional timer and allow its service to finish before reverting to a release that predates the late mode.
 
-For private projections, require the original V4 probability to reproduce and the scheduled fixture and both clubs' preceding results to match the saved schedule. Other clubs may have gained stats since issuance. Save both schedule digests, earlier box digest, player inputs, forecast bands and probabilities. The worker reads checksum-pinned weights from daily/20261214/pregame-study. It tracks results under the pregame_trial key in each league report. The independent dashboard audit checks the archived reports, schedules, pregame times, forecast calculations, original probabilities, starter markers and final outcomes. A scoreboard correction or a mismatched receipt needs investigation before using that snapshot.
+For private projections, require the original V4 probability to reproduce and the scheduled fixture and both clubs' preceding results to match the saved schedule. Other clubs may have gained stats since issuance. Save both schedule digests, earlier box digest, player inputs, forecast bands and probabilities. The worker reads checksum-pinned weights from daily/20261214/pregame-study. It tracks results under the pregame_trial key in each league report. On a trusted local backup, --verify-inputs reconstructs all player inputs from original schedules and earlier boxes available at issuance, including the box count and digest. The independent dashboard audit checks the archived reports, schedules, pregame times, forecast calculations, original probabilities, starter markers and final outcomes. A scoreboard correction or a mismatched receipt needs investigation before using that snapshot.
 
 Run the following on a verified private backup in the backend environment. Use a fresh output directory for a new replay. The dashboard reads the backed-up reports and does not contact a provider.
 
@@ -65,7 +65,7 @@ root="$HOME/.local/share/sportpredictor/v4"
 systemctl --user start sportpredictor-v4-backup.service
 (cd "$root" && sha256sum --check --quiet manifest-20261216.sha256)
 (cd "$root/daily/20261214/pregame-study" && sha256sum --check --quiet evidence.sha256)
-python -m scripts.pregame_dashboard "$root" "$root/daily/20261214/pregame-study" hockey-pregame.html --live
+python -m scripts.pregame_dashboard "$root" "$root/daily/20261214/pregame-study" hockey-pregame.html --live --verify-inputs
 python -m scripts.pregame_replay "$root" "$root/research/pregame-$(date -u +%Y%m%dT%H%M%SZ)"
 ```
 

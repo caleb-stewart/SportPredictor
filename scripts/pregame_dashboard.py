@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from scripts.offseason_replay import verify
-from scripts.pregame_audit import snapshot
+from scripts.pregame_audit import rebuild_inputs, snapshot
 from services.pregame_models import LEVELS, confidence
 
 
@@ -89,5 +89,12 @@ if __name__ == "__main__":
     for arg in ("root", "study", "dest"):
         parser.add_argument(arg, type=Path)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument(
+        "--verify-inputs",
+        action="store_true",
+        help="Rebuild player inputs from trusted private bundles and timestamped boxes",
+    )
     args = parser.parse_args()
+    if args.verify_inputs:
+        print("Reconstructed forecasts", rebuild_inputs(args.root))
     dashboard(args.root, args.study, args.dest, live=args.live)
