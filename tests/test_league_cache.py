@@ -65,3 +65,65 @@ def test_eviction_limits():
     assert cache.fallback("a") is None and cache.size == 5
     cache.remember("b", "now", b"12", 900)
     assert cache.size == 2
+
+
+def test_restart_restores_checked_slate_only_for_same_public_request(tmp_path):
+    import datetime as dt
+    import json
+
+    from fastapi import FastAPI, HTTPException
+    from api import league_store
+    from api.league_cache import LeagueSnapshots
+
+    path = "/leagues/nhl/predictions/next-slate"
+    when = (dt.datetime.now(dt.UTC) - dt.timedelta(minutes=3)).isoformat()
+    payload = {"games": [{"league_code": "nhl", "game_id": 41}]}
+    league_store.save(tmp_path, (path, b""), when, json.dumps(payload).encode())
+    api = FastAPI()
+    api.middleware("http")(LeagueSnapshots(directory=tmp_path))
+    status = 503
+
+    @api.get("/leagues/{league}/predictions/next-slate")
+    def read(league: str):
+        if status != 200:
+            raise HTTPException(status)
+        return {"games": [], "recent_results": None}
+
+    client = TestClient(api)
+    for status in (503, 200):
+        r = client.get(path)
+        assert r.json() == payload and r.headers["X-Data-Source"] == "saved"
+        assert r.headers["X-Data-As-Of"] == when
+        assert r.headers["Cache-Control"] == "no-store"
+        for other in (client.get(path.replace("nhl", "whl")), client.get(path + "?team_provider_id=123"),
+                      client.get(path, headers={"Cookie": "x=y"})):
+            assert other.status_code == status and other.json() != payload
+    status = 404
+    assert client.get(path).status_code == 404
+
+
+def test_snapshot_integrity_and_original_ttl(tmp_path):
+    import datetime as dt
+    import json
+    import pytest
+    from api import league_store as store
+
+    key = ("/leagues/nhl/predictions/next-slate", b"")
+    now = dt.datetime.now(dt.UTC)
+    data = b'{"games":[],"recent_results":{"games":[{"league_code":"nhl","is_final":true}]}}'
+    store.save(tmp_path, key, now.isoformat(), data)
+    for invalid in (data.replace(b"nhl", b"whl"), data.replace(b"true", b"false"), b'{"games":[]}'):
+        with pytest.raises(ValueError):
+            store.save(tmp_path, key, now.isoformat(), invalid)
+    assert store.load(tmp_path, key) == (now.isoformat(), data)
+    file = next(tmp_path.glob("*.snapshot"))
+    for minutes in (-1, 16):
+        timestamp = (now - dt.timedelta(minutes=minutes)).isoformat()
+        file.write_bytes(json.dumps([key[0], timestamp]).encode() + b"\n" + data)
+        assert store.load(tmp_path, key) is None
+    file.write_bytes(json.dumps(["/leagues", now.isoformat()]).encode() + b"\n" + data)
+    assert store.load(tmp_path, key) is None
+    file.write_bytes(b"corrupted")
+    assert store.load(tmp_path, key) is None
+    assert len(store.READS) == 15
+    assert store.valid(("/leagues/nhl/reports/daily", b"limit=365"), b"[]")

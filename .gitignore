@@ -11,3 +11,5 @@ __pycache__/
 
 /model_store/whl_v2/*
 !/model_store/whl_v2/.keep
+
+/reports/.league-data-v1/

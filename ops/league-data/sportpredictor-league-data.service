@@ -5,6 +5,6 @@ After=docker.service
 [Service]
 Type=oneshot
 User=caleb
-ExecStart=/usr/bin/python3 /home/caleb/sportpredictor/backend/ops/league-data/check.py
+ExecStart=/usr/bin/python3 /home/caleb/sportpredictor/backend/ops/league-data/check.py --save-to /home/caleb/sportpredictor/data/reports/.league-data-v1
 TimeoutStartSec=180s
 NoNewPrivileges=true
