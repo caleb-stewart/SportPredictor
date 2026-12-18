@@ -630,32 +630,12 @@ def _aggregate_predicted_games(
         key = int(record.game_id)
         item = aggregated.get(key)
         if item is None:
-            home_score = game.home_goal_count if game else None
-            away_score = game.away_goal_count if game else None
+            if game is None:
+                continue
             item = {
-                "league_code": league_code,
-                "game_id": key,
-                "game_date": game.game_date if game else None,
+                **_serialize_game_fields(game, home_team, away_team, league_code),
                 "prediction_timestamp": record.prediction_date,
                 "prediction_date": record.prediction_date.date() if record.prediction_date else None,
-                "status": game.status if game else None,
-                "period": game.period if game else None,
-                "provider_final": getattr(game, "provider_final", None) if game else None,
-                "provider_pending_final": getattr(game, "provider_pending_final", None) if game else None,
-                "resolution_state": resolution_state(
-                    status=game.status if game else None,
-                    period=game.period if game else None,
-                    provider_final=getattr(game, "provider_final", None) if game else None,
-                    provider_pending_final=getattr(game, "provider_pending_final", None) if game else None,
-                    home_score=home_score,
-                    away_score=away_score,
-                ),
-                "is_final": False,
-                "venue": game.venue if game else None,
-                "scheduled_time_utc": game.scheduled_time_utc if game else None,
-                "final_score": {"home": home_score, "away": away_score},
-                "home_team": _serialize_team(home_team, league_code=league_code),
-                "away_team": _serialize_team(away_team, league_code=league_code),
                 "predictions_by_k": [],
                 "predictions_count": 0,
                 "consensus_k_value": None,
@@ -888,6 +868,22 @@ def _serialize_game_fields(
         away_score=game.away_goal_count,
     )
     game_is_final = game_resolution_state == "final"
+    home_score, away_score = game.home_goal_count, game.away_goal_count
+    period = game.period
+    if league_code == "nhl" and game_resolution_state == "live":
+        # The schedule feed has a live scoreboard before the final box score
+        # is imported. Keep it display-only and out of grading/training data.
+        snapshot = game.scorebar_snapshot or {}
+        if snapshot.get("id") == game.game_id and snapshot.get("gameState") in {"LIVE", "CRIT"}:
+            home = snapshot.get("homeTeam") or {}
+            away = snapshot.get("awayTeam") or {}
+            scores = (home.get("score"), away.get("score"))
+            if (home.get("id") == game.home_team_id and away.get("id") == game.away_team_id
+                    and all(type(score) is int and score >= 0 for score in scores)):
+                home_score, away_score = scores
+                number = (snapshot.get("periodDescriptor") or {}).get("number")
+                if number is not None:
+                    period = str(number)
 
     return {
         "league_code": league_code,
@@ -900,10 +896,10 @@ def _serialize_game_fields(
         "is_final": game_is_final,
         "venue": game.venue,
         "scheduled_time_utc": game.scheduled_time_utc,
-        "period": game.period,
+        "period": period,
         "final_score": {
-            "home": game.home_goal_count,
-            "away": game.away_goal_count,
+            "home": home_score,
+            "away": away_score,
         },
         "home_team": _serialize_team(
             home_team,

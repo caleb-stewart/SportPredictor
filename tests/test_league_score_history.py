@@ -107,3 +107,20 @@ def test_whl_skips_started_game_before_generating_new_picks(db, monkeypatch):
     monkeypatch.setattr(prediction_pipeline, "get_upcoming_games", lambda *args, **kwargs: [game])
     run = prediction_pipeline.run_upcoming_predictions(db, DAY, "whl", refresh_schedule=False)
     assert run.skipped_games == 1 and run.predictions_written == 0
+
+
+def test_live_nhl_snapshot_displays_zero_without_settling_game(db):
+    game = db.query(ChlGame).filter_by(league_id=4, game_id=3).one()
+    game.home_goal_count = game.away_goal_count = None
+    game.scorebar_snapshot = {
+        "id": 3, "gameState": "LIVE", "periodDescriptor": {"number": 3},
+        "homeTeam": {"id": 1, "score": 1}, "awayTeam": {"id": 2, "score": 0},
+    }
+    db.flush()
+    detail = leagues.get_game_detail(db, "nhl", 3)
+    assert detail["resolution_state"] == "live" and detail["period"] == "3"
+    assert detail["final_score"] == {"home": 1, "away": 0}
+    assert not detail["is_final"] and detail["consensus_correct"] is None
+    assert game.home_goal_count is None and game.away_goal_count is None
+    game.scorebar_snapshot = {**game.scorebar_snapshot, "id": 4}
+    assert leagues.get_game_detail(db, "nhl", 3)["final_score"]["home"] is None
