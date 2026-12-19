@@ -66,6 +66,7 @@ def project(choices, years, observed):
     values = np.zeros((len(years), 2))
     ready = np.zeros(len(years), bool)
     audit = {}
+    picks = np.full(len(years), -1, dtype=int)
     for year in sorted(set(years)):
         train = (years < year) & verified
         test = np.flatnonzero((years == year) & valid)
@@ -77,11 +78,13 @@ def project(choices, years, observed):
         usual = choices.frequency[test].argmax(axis=1)
         values[test, 0] = (probs * choices.skill[test, :width]).sum(axis=1)
         values[test, 1] = choices.skill[test, best]
+        picks[test] = ids[test, best]
         ready[test] = True
         audit[int(year)] = dict(starts=int(verified[test].sum()),
                                 learned=int((verified[test] & match[test, best]).sum()),
                                 rule=int((verified[test] & match[test, usual]).sum()),
                                 new=int((verified[test] & ~match[test].any(axis=1)).sum()))
+    choices.picks = picks
     return values[::2] - values[1::2], ready[::2] & ready[1::2], audit
 
 

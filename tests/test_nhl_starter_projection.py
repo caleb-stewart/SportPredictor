@@ -33,3 +33,21 @@ def test_target_starters_cannot_change_own_projections_or_earlier_fit():
     updated, _, audit = project(choices, years, labels)
     np.testing.assert_array_equal(values, updated)
     assert audit[2021]["learned"] == 0
+
+
+def test_starter_audit_counts_absences_and_ambiguous_starts():
+    from scripts.nhl_starter_audit import score
+
+    index = pd.MultiIndex.from_product([[1, 2], ["H", "R"]])
+    data = pd.DataFrame(dict(year=2026, learned=[10, -1, 0, 3], model_pick=[11, 20, 30, 3],
+                             v4_pick=[10, 20, 31, 3], proxy=[10, 0, 31, 3]), index=index)
+    rows = {1: [dict(gameId=1, homeRoad="H", gamesStarted=1, playerId=10),
+                dict(gameId=1, homeRoad="R", gamesStarted=1, playerId=20)],
+            2: [dict(gameId=2, homeRoad="H", gamesStarted=1, playerId=30),
+                dict(gameId=2, homeRoad="R", gamesStarted=1, playerId=3),
+                dict(gameId=2, homeRoad="R", gamesStarted=1, playerId=4)]}
+    audit = score(data, rows)["recent"]
+    assert (audit["scheduled"], audit["official"], audit["paired"]) == (4, 3, 2)
+    assert (audit["verifiable_proxy"], audit["proxy_errors"]) == (2, 1)
+    assert audit["paired_hits"] == {"learned": 1, "model_pick": 1, "v4_pick": 1}
+    assert audit["all_official_hits"]["model_pick"] == 2

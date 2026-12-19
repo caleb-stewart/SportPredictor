@@ -23,3 +23,15 @@ The learned projection improved first-goalie identity in each of ten seasons. In
 The initial selection was the most likely goalie. It tied the reference on recent winners, changing 44 picks with 22 corrections. The weighted approach corrected 18 misses and introduced 13, a gain of 0.27 percentage points with a simultaneous weekly 95% interval of −0.60 to +1.14. That model picked 736/1,312 and 329/535 correctly. Probability quality deteriorated in the pooled recent period. Keep V4.1 in production.
 
 Run python -m scripts.nhl_starter_projection with the same private V4 root as the shot context study and a fresh output directory. The metrics file reports all game scores, skipped box IDs and season-level goalie counts. The private Home Lab copy under research/shot-context-20261219 preserves the original ZIPs and frozen baseline with checksums.
+
+## Cross-check against the NHL starter archive
+
+The first goalie facing a valid MoneyPuck.com shot agreed with all 3,598 recent starts with both a shot label and a unique official NHL starter. The proxy disagreed four times in the screen and once in the check. Of 3,694 possible recent team starts, 3,616 had official labels. Leave the other 78 unverified. This limitation affects the goalie identity check only.
+
+| Correct official starter, common predictions | Screen / 9,030 | Check / 7,771 | Recent / 3,611 |
+|---|---:|---:|---:|
+| V4 rotation | 5,755 | 4,950 | 2,270 |
+| Earlier goalie ranker | 5,837 | 5,029 | 2,350 |
+| Shot-based conditional choice | 5,979 | 5,232 | 2,424 |
+
+On the recent matched starts the new model got 67.13% right, compared with 65.08% for the earlier ranker and 62.86% for the V4 rotation. Counting missing predictions as misses over all 3,616 official starts gives 2,424, 2,353 and 2,273 correct respectively. This measures only starter identity. It does not establish better game predictions. Run python -m scripts.nhl_starter_audit with the private V4 root and a fresh result directory. It checks both the official input bundle and the original goalie-calibrated replay digest.
