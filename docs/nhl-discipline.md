@@ -1,0 +1,7 @@
+# Test discipline using fields available on the Home Lab
+
+The [play-by-play comparison](nhl-possession.md) suggests a possible benefit to prior penalty histories. The Home Lab already retains NHL GameCenter penalty summaries for the 2026–27 season. Those lack zone information. Compare official records to the overlapping play log before using them for a prospective study.
+
+## Plan before fitting
+
+Include regulation minor penalties lasting two minutes, excluding seconds when both teams get one. Track minors committed and drawn by the opponent, obstruction (tripping, hooking, holding or interference) and penalties listing a drawn-by player. Retain all game IDs including games with no qualifying penalties. Compare the total rate, the difference of rates committed and conceded, the breakdown including obstruction and drawn-by, and half of the breakdown correction. Use the original 10 and 40 game half-lives and previous season fitting rules from the possession comparison. Choose a candidate on 2018–22 by correct count then log loss among options with both probability scores improved and accuracy at least V4.1. Check the following three seasons and the most recent 1,847 games separately. Keep the full schedule. Only a pregame validation could justify a release. The archived records are from [jjerlee](https://huggingface.co/datasets/jjerlee/nhl-analytics), NHL GameCenter and the V4.1 reference includes [MoneyPuck.com](https://moneypuck.com/data.htm).
