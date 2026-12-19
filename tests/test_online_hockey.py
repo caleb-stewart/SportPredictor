@@ -77,3 +77,32 @@ def test_only_matching_prestart_comparisons_are_graded(tmp_path):
                     dict(model="other"), dict(probabilities={"v4": .4})):
         path.write_text(json.dumps({**receipt, **changes}))
         assert review(tmp_path, [game])["games"] == 0
+
+
+def test_adaptive_backfill_uses_live_weights_and_earlier_dates_only():
+    from scripts.release_nhl import update_probabilities
+    g = games()
+    initial = likelihood_state(g.iloc[:2])
+    result = update_probabilities(g.iloc[2:], initial)
+    np.testing.assert_allclose(result, chronological(g).likelihood.iloc[2:], atol=1e-14)
+    changed = g.copy()
+    changed.loc[2:, "home_win"] = 1 - changed.loc[2:, "home_win"]
+    assert update_probabilities(changed.iloc[2:], initial).iloc[0] == result.iloc[0]
+
+
+def test_export_only_aligned_pregame_probabilities(tmp_path):
+    import json
+    from scripts.preview_hockey import SPEC, TRUSTED
+    from scripts.release_nhl import first_picks
+    game = dict(league_id=4, game_id=99, home_team_id=10, away_team_id=15,
+                scheduled_time_utc="2026-12-19T02:00:00+00:00", game_date="2026-12-18")
+    pick = dict(game, issued="2026-12-18T22:00:00+00:00", model=TRUSTED["nhl"], spec=SPEC,
+                probabilities={"v4": .51, "likelihood": .49}, features_through="2026-12-17")
+    path = tmp_path / "nhl-99.json"
+    path.write_text(json.dumps(pick))
+    row = first_picks(tmp_path, [game])["99"]
+    assert row["home_probability"] == .49 and "probabilities" not in row
+    assert not first_picks(tmp_path, [dict(game, away_team_id=100)])
+    for changes in [dict(issued=game["scheduled_time_utc"]), dict(spec="unknown"), dict(probabilities={"v4": .4})]:
+        path.write_text(json.dumps({**pick, **changes}))
+        assert not first_picks(tmp_path, [game])

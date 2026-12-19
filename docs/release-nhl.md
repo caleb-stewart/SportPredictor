@@ -1,0 +1,7 @@
+# NHL website forecasts
+
+The private preview worker records the first estimate before each game. Every ten minutes the model release service rebuilds a single file with the adaptive probabilities, season replays and matched pregame records. Publication is a separate step on the API host. Replays never become pregame picks. The regular season data source ends July 1, 2027. Train and verify a new season before that date.
+
+Install a clean Git archive containing scripts, services, schemas, core, db and ops/v4 at ~/.local/share/sportpredictor/release-worker/<commit>. Keep the pinned IMAGE from the preview worker alongside the verified nhl-spec.json and nhl.csv.gz from scripts.online_hockey_replay and scripts.freeze_online_nhl. Check the source hashes in scripts.release_nhl and scripts.preview_hockey. Run ops/v4/release.sh once. It uses read-only data and no network. Point release-worker/current to that worker and install the sportpredictor-model-release timer and service from ops/v4. Use the API host's backend/ops/league-data/model.py to activate the candidate.
+
+For another algorithm, store its first predictions in a distinct immutable series, issue a new version and label, and generate the same schema. Retain the preceding producer until rollback is no longer needed. The API and website read labels and probabilities directly from the selected release. Rebuild the new historical series using only earlier outcomes. Validate the forecast and replay coverage against the current version before activation.

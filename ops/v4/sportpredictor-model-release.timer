@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh NHL website model after pregame forecasts
+
+[Timer]
+OnCalendar=*-*-* *:09,19,29,39,49,59:00 UTC
+AccuracySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

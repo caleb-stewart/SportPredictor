@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh verified NHL pregame forecasts and historical probabilities
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/release-worker/current/ops/v4/release.sh
+TimeoutStartSec=4min

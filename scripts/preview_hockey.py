@@ -58,7 +58,7 @@ def linear(frame, model):
     return expit(model["intercept"] + sum(w * frame[k] for k, w in model["weights"].items()))
 
 
-def compare_nhl(inputs, games, history, fixtures, spec):
+def nhl_components(inputs, games, fixtures, spec):
     frame = (inputs.join(adjusted(games, fixtures)).join(season_features(games, fixtures))
              .join(matchups(games, fixtures)))
     frame["season"] = linear(frame, spec["season"])
@@ -67,6 +67,11 @@ def compare_nhl(inputs, games, history, fixtures, spec):
     rates = [np.exp(design(frame, goal["columns"], side) @ goal["weights"] + goal["intercept"])
              for side in ("home", "away")]
     frame["poisson"] = win_probability(*rates)
+    return frame
+
+
+def compare_nhl(inputs, games, history, fixtures, spec):
+    frame = nhl_components(inputs, games, fixtures, spec)
     state = spec["initial"]
     if not history.empty:
         previous = history.set_index("game_id")[["game_date", "home_win"]].join(frame[MEMBERS])
