@@ -1,0 +1,10 @@
+[Unit]
+Description=Check eligible NHL pregame forecasts every ten minutes
+
+[Timer]
+OnCalendar=*-*-* *:01,11,21,31,41,51:30 UTC
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

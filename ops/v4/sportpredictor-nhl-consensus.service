@@ -1,0 +1,12 @@
+[Unit]
+Description=Compare NHL pregame probabilities against time-stamped market observations
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+WorkingDirectory=/home/caleb/.local/share/sportpredictor/consensus-worker/current
+ExecStart=/usr/bin/python3 -B -m scripts.nhl_consensus
+NoNewPrivileges=true
+TimeoutStartSec=75s
