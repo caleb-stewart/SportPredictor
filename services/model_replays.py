@@ -8,6 +8,8 @@ import zlib
 from functools import lru_cache
 from pathlib import Path
 
+from services import model_release
+
 EXPORT = Path("reports/model-replays/v4.json.gz")
 VERSION = "v4-20261214"
 METHODS = {"whl": "combined", "nhl": "blend"}
@@ -39,7 +41,7 @@ def replay_index(league):
     return _load(EXPORT, stat.st_ino, stat.st_mtime_ns).get(league, {})
 
 
-def matched_replay(game, league, index):
+def matched_replay(game, league, index, release=None):
     """Call only for confirmed finals. Corrections invalidate the old matchup."""
     row = index.get(str(game.game_id))
     if not isinstance(row, dict):
@@ -57,7 +59,8 @@ def matched_replay(game, league, index):
         if type(probability) not in (float, int) or not 0 <= probability <= 1:
             return None
         return {
-            "version": VERSION, "method": METHODS[league], "phase": row["phase"],
+            **(model_release.metadata(release) or {"version": VERSION, "label": "V4", "method": METHODS[league]}),
+            "phase": row["phase"],
             "trained_through": row["trained"], "home_probability": probability,
             "winner_side": "home" if probability >= 0.5 else "away",
             "correct": (probability >= 0.5) == (game.home_goal_count > game.away_goal_count),

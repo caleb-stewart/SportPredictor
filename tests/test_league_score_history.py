@@ -192,7 +192,8 @@ def test_replay_is_independent_of_original_pick_and_grades(db, tmp_path, monkeyp
         assert LeagueGameDetailResponse.model_validate(leagues.get_game_detail(db, code, 1)).model_replay == pick
         assert leagues.get_game_detail(db, code, 3)["model_replay"] is None
         seasons = leagues.list_replay_seasons(db, code, team_provider_id=1)
-        assert seasons == [dict(start_year=2024, games=1, correct=0, last_game=DAY, development=True)]
+        assert seasons == [dict(start_year=2024, games=1, correct=0, last_game=DAY, development=True,
+                                label="V4", version="v4-20261214")]
         assert leagues.list_replay_seasons(db, code, team_provider_id=123) == []
         stats = leagues.get_team_performance(db, code, team_provider_id=2, date_from=None, date_to=None)["item"]["stats"]
         assert stats["replay_games"] == 1 and stats["replay_correct"] == 0
@@ -274,3 +275,83 @@ def test_preview_requires_exact_unstarted_match_and_does_not_grade(db, monkeypat
         assert model_previews.preview_for(game, "nhl", "scheduled") is None
     path.write_text("unreadable")
     assert model_previews.preview_for(game, "nhl", "scheduled") is None
+
+
+def test_active_model_changes_without_restart_and_keeps_replay_separate(db, monkeypatch, tmp_path):
+    import gzip
+    import json
+    from services import model_release
+    from schemas.leagues import LeagueGameDetailResponse, NextSlateResponse
+
+    monkeypatch.setattr(model_release, "ROOT", tmp_path)
+    directory = tmp_path / "nhl"
+    directory.mkdir()
+    pick = dict(home_probability=.49, issued=(START - dt.timedelta(hours=1)).isoformat(),
+                features_through="2025-01-09", game_date=str(DAY), scheduled_time_utc=START.isoformat(),
+                home_team_id=1, away_team_id=2)
+    replay = dict(home_probability=.6, date=str(DAY), home=1, away=2, home_goals=3, away_goals=0,
+                  trained="2025-01-09", phase="frozen")
+
+    def install(version, **changes):
+        data = dict(schema=1, version=version, label=version.upper(), method="adaptive", league="nhl",
+                    generated=START.isoformat(), picks={str(i): {**pick, **changes} for i in (1, 3, 5)},
+                    replays={"1": replay})
+        path = directory / (version + ".json.gz")
+        path.write_bytes(gzip.compress(json.dumps(data).encode()))
+        link = directory / "new"
+        link.symlink_to(path.name)
+        link.replace(directory / "active")
+
+    install("v5")
+    assert model_release.active("whl") is None
+    slate = NextSlateResponse.model_validate(leagues.get_next_predicted_slate(
+        db, "nhl", as_of_date=DAY, team_provider_id=None))
+    assert slate.model_pick_count == 2 and slate.preview_count == slate.published_games_count == 0
+    assert all(g.model_pick.winner_side == "away" and g.model_pick.correct is None
+               for g in slate.games if g.game_id in (3, 5))
+    game = LeagueGameDetailResponse.model_validate(leagues.get_game_detail(db, "nhl", 1))
+    assert game.model_pick.label == "V5" and game.model_pick.correct is False
+    assert game.model_replay.version == "v5" and game.model_replay.correct is True
+    assert game.consensus_correct is None and game.predictions_by_k == []
+    assert leagues.list_replay_seasons(db, "nhl")[0]["label"] == "V5"
+    install("v6", home_probability=.76)
+    assert leagues.get_game_detail(db, "nhl", 1)["model_pick"]["correct"]
+    install("v7", home_team_id=3)
+    assert leagues.get_game_detail(db, "nhl", 1)["model_pick"] is None
+    install("v8", issued=START.isoformat())
+    assert model_release.active("nhl") is None
+    assert leagues.get_game_detail(db, "nhl", 1)["final_score"]["home"] == 3
+    (directory / "active").unlink()
+    assert model_release.active("nhl") is None
+
+
+def test_failed_activation_restores_previous_selection(tmp_path, monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    folder = Path(__file__).resolve().parents[1] / "ops" / "league-data"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("rollover", folder / "model.py")
+    cli = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cli)
+    directory = tmp_path / "nhl"
+    directory.mkdir()
+    cli.point(directory / "active", "v4")
+    monkeypatch.setattr(cli, "fetch", lambda path: [] if path.endswith("replays") else {"games": []})
+    monkeypatch.setattr(cli, "preflight", lambda *args: {})
+    seen = []
+
+    def probe(league, version, minimum, data):
+        seen.append(cli.target(directory / "active"))
+        if version == "v5":
+            raise RuntimeError("failed check")
+
+    monkeypatch.setattr(cli, "verify", probe)
+    with pytest.raises(RuntimeError):
+        cli.switch(directory, "activate", "v5")
+    assert seen == ["v5", "v4"]
+    assert cli.target(directory / "active") == "v4"
+    cli.switch(directory, "activate", "v6")
+    assert cli.target(directory / "previous") == "v4"
+    monkeypatch.setattr(cli, "read", lambda *args: {})
+    cli.switch(directory, "rollback", None)
+    assert cli.target(directory / "active") == "v4"

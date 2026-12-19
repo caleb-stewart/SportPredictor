@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, aliased
 
 from db.models import ChlGame, ChlPredictionRecord, ChlTeam
 from services.data_backend import CHL_LEAGUES, DataBackendError, require_supported_league_code
+from services import model_release
 from services.model_previews import preview_for
 from services.model_replays import matched_replay, replay_index
 from services.game_resolution import is_game_final, resolution_state
@@ -250,7 +251,8 @@ def _build_prediction_page(items: list[dict[str, Any]], *, limit: int, offset: i
 
 
 def list_supported_leagues() -> list[dict[str, Any]]:
-    return [dict(league) for league in SUPPORTED_LEAGUES]
+    return [dict(league, active_model=model_release.metadata(model_release.active(league["code"])))
+            for league in SUPPORTED_LEAGUES]
 
 
 def list_league_teams(
@@ -441,7 +443,8 @@ def _build_team_performance_items(
 
 
 def _replayed_finals(db, league, date_from, date_to, team_id=None):
-    index = replay_index(league)
+    release = model_release.active(league)
+    index = release["replays"] if release else replay_index(league)
     if not index:
         return
     g = ChlGame
@@ -453,7 +456,7 @@ def _replayed_finals(db, league, date_from, date_to, team_id=None):
     if team_id is not None:
         stmt = stmt.where(or_(g.home_team_id == team_id, g.away_team_id == team_id))
     for game in db.execute(stmt):
-        pick = matched_replay(game, league, index)
+        pick = matched_replay(game, league, index, release)
         if pick:
             yield game, pick
 
@@ -466,6 +469,7 @@ def list_replay_seasons(db, league_code, team_provider_id=None):
         item = seasons.setdefault(year, {
             "start_year": year, "games": 0, "correct": 0, "last_game": game.game_date,
             "development": pick["phase"] == "development",
+            "version": pick["version"], "label": pick["label"],
         })
         item["games"] += 1
         item["correct"] += int(pick["correct"])
@@ -482,6 +486,7 @@ def _attach_final_records(db, league, items, date_from, date_to):
     for game, pick in _replayed_finals(db, league, date_from, date_to, team_id):
         for provider_id in (game.home_team_id, game.away_team_id):
             if provider_id in teams:
+                teams[provider_id]["replay_label"] = pick["label"]
                 teams[provider_id]["replay_games"] += 1
                 teams[provider_id]["replay_correct"] += int(pick["correct"])
     g = ChlGame
@@ -910,6 +915,12 @@ def _serialize_game_fields(
         away_score=game.away_goal_count,
     )
     game_is_final = game_resolution_state == "final"
+    release = model_release.active(league_code)
+    pick = model_release.pick_for(game, release, game_resolution_state)
+    replay = None
+    if game_is_final:
+        index = release["replays"] if release else replay_index(league_code)
+        replay = matched_replay(game, league_code, index, release)
     home_score, away_score = game.home_goal_count, game.away_goal_count
     period = game.period
     if league_code == "nhl" and game_resolution_state == "live":
@@ -936,8 +947,9 @@ def _serialize_game_fields(
         "provider_pending_final": getattr(game, "provider_pending_final", None),
         "resolution_state": game_resolution_state,
         "is_final": game_is_final,
-        "model_preview": preview_for(game, league_code, game_resolution_state),
-        "model_replay": matched_replay(game, league_code, replay_index(league_code)) if game_is_final else None,
+        "model_pick": pick,
+        "model_preview": None if pick else preview_for(game, league_code, game_resolution_state),
+        "model_replay": replay,
         "venue": game.venue,
         "scheduled_time_utc": game.scheduled_time_utc,
         "period": period,
@@ -1048,6 +1060,7 @@ def get_next_predicted_slate(
         "league_code": normalized_league,
         "as_of_date": effective_as_of,
         "target_game_date": target_game_date,
+        "model_pick_count": sum(1 for item in target_games if item.get("model_pick")),
         "preview_count": sum(1 for item in target_games if item.get("model_preview")),
         "published_games_count": sum(1 for item in target_games if item.get("consensus_predicted_winner_name")),
         "games_count": len(target_games),

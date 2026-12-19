@@ -6,7 +6,14 @@ from typing import Any, Optional
 from pydantic import BaseModel
 
 
+class ModelInfo(BaseModel):
+    version: str
+    label: str
+    method: str
+
+
 class LeagueResponse(BaseModel):
+    active_model: ModelInfo | None = None
     code: str
     name: str
     sport: str
@@ -29,6 +36,7 @@ class TeamPerformanceStatsResponse(BaseModel):
     final_wins: int = 0
     final_losses: int = 0
     final_ties: int = 0
+    replay_label: str | None = None
     replay_games: int = 0
     replay_correct: int = 0
     games_with_predictions: int
@@ -96,9 +104,12 @@ class ModelPreviewResponse(BaseModel):
     winner_side: str
 
 
-class ModelReplayResponse(BaseModel):
-    version: str
-    method: str
+class ModelPickResponse(ModelPreviewResponse):
+    label: str
+    correct: bool | None = None
+
+
+class ModelReplayResponse(ModelInfo):
     phase: str
     trained_through: dt.date
     home_probability: float
@@ -107,6 +118,8 @@ class ModelReplayResponse(BaseModel):
 
 
 class ReplaySeasonResponse(BaseModel):
+    label: str
+    version: str
     start_year: int
     games: int
     correct: int
@@ -144,6 +157,7 @@ class PredictedGameResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_pick: ModelPickResponse | None = None
     model_preview: ModelPreviewResponse | None = None
     model_replay: ModelReplayResponse | None = None
 
@@ -190,6 +204,7 @@ class NextSlateResponse(BaseModel):
     league_code: str
     as_of_date: dt.date
     target_game_date: Optional[dt.date]
+    model_pick_count: int = 0
     preview_count: int = 0
     published_games_count: int = 0
     recent_results: RecentResultDayResponse | None = None
@@ -261,6 +276,7 @@ class LeagueGameDetailResponse(BaseModel):
     provider_pending_final: Optional[bool] = None
     resolution_state: str = "unknown"
     is_final: bool = False
+    model_pick: ModelPickResponse | None = None
     model_preview: ModelPreviewResponse | None = None
     model_replay: ModelReplayResponse | None = None
 
