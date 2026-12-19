@@ -1,0 +1,5 @@
+# Use the improved goalie identity estimates with V4 save rates
+
+The [official starter comparison](nhl-starter-projection.md) found that the new model predicts more starters correctly, but the shot-based skill estimates added little to the game forecasts. Test the change in the original projected save percentage when switching from the existing V4 rotation to the most probable starter or the probability-weighted starter. Use V4's earlier-game save rate with its existing shrinkage, pooling unrecognized and new goalies at that team's original forecast. Use no starter labels from today's boxes.
+
+Compare changes in projected saves alone, each combined with the corresponding shot-based goalie estimate, and a joint model of all four features. Use the same previous-season regularized offsets, full-schedule comparisons, screening rules and simultaneous intervals as the [shot study](nhl-shot-context.md). Inputs include [MoneyPuck.com](https://moneypuck.com/data.htm) and the verified NHL goalie archive. All tests are exploratory.
