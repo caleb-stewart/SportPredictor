@@ -47,7 +47,7 @@ def projection(previous, date, effects):
     return np.array([*features, rotation(records, date, effects[1])])
 
 
-def histories(games, players):
+def histories(games, players, observer=None):
     if (not games.game_date.is_monotonic_increasing or games.index.has_duplicates
             or not players.index.is_unique or not np.isfinite(players.values).all()):
         raise ValueError("Need unique games and finite player contributions")
@@ -76,6 +76,10 @@ def histories(games, players):
         season = year
         for i in ix:
             h, a = (team_history[t] for t in teams[i])
+            if observer is not None:
+                for side, previous in enumerate((h, a)):
+                    if len(previous) >= 5:
+                        observer(i, side, list(previous), date, effects[1])
             if min(len(h), len(a)) >= 5:
                 enough[i] = True
                 estimates[i] = projection(h, date, effects) - projection(a, date, effects)

@@ -207,6 +207,10 @@ def run(root, dest):
 
 def report(frame, inputs, enough, result, dest):
     frame = evaluate(frame, inputs, enough)
+    summarize_predictions(frame, list(inputs), enough, result, dest)
+
+
+def summarize_predictions(frame, inputs, enough, result, dest):
     frame["eligible"] = enough
     for label, a, b in [("screen", 2018, 2021), ("check", 2022, 2024), ("recent", 2025, 2026),
                         ("2025", 2025, 2025), ("2026", 2026, 2026)]:
