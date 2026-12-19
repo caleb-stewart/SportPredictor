@@ -110,7 +110,7 @@ def boxes(root, games, aggregate=summarize, extra=()):
     return pd.concat(history, verify_integrity=True), audit
 
 
-def histories(games, history):
+def histories(games, history, groups=("close", "state", "finish", "style")):
     if (not games.game_date.is_monotonic_increasing or games.index.has_duplicates
             or not history.index.is_unique or not history.index.isin(games.index).all()
             or not np.isfinite(history.values).all()):
@@ -148,7 +148,7 @@ def histories(games, history):
             weight[ids] = decay * weight[ids] + 1
             counts[ids] += 1
     inputs = {}
-    for group in ("close", "state", "finish", "style"):
+    for group in groups:
         values = prior[..., names.str.startswith(group + "_")]
         delta = values[:, 0] - values[:, 1]
         if group == "style":
