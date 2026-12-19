@@ -1,0 +1,10 @@
+[Unit]
+Description=Record private opponent-adjusted NHL penalty forecasts
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/penalty-worker/current/ops/v4/penalty-trial.sh
+TimeoutStartSec=60s

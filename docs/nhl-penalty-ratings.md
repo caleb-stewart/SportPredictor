@@ -22,3 +22,9 @@ All 535 official game summaries matched the archive by team and type. The joint 
 | Fixed | 2,719 | 2,395 | 1,054 | 0.674587 |
 
 Reproduce with python -m scripts.nhl_penalty_ratings, the private V4 root and a fresh destination. Keep spec.json private. The coefficients use seasons through 2025–26. The state includes only outcomes through December 14. Replaying every eligible 2026–27 forecast with frozen weights must agree within 1e-12.
+
+## Private trial
+
+The worker records the frozen joint model against the matching V4.1 pregame receipt 10–70 minutes before scheduled start, beginning at 20:30 UTC on December 19. Only earlier verified finals with complete regulation summaries update team ratings. The worker stores the counts for each qualifying game in the input snapshot. An incomplete penalty summary omits that update. It cannot erase a scheduled prediction or a verified final from evaluation. The report counts missing forecasts against accuracy and reports the paired Brier scores separately. No published probabilities change.
+
+Install a clean Git archive of scripts, services and ops/v4 under the Home Lab penalty-worker directory with the private spec.json at its root. Point current at this commit and use the sportpredictor-nhl-penalty service and timer. Output goes to daily/20261214/nhl-penalty-trial. The worker queries the existing database read-only and makes no external requests. Disabling the timer stops collection. The study ends at the season boundary, July 1, 2027.

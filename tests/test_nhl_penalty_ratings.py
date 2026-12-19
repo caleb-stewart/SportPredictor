@@ -29,3 +29,33 @@ def test_commit_and_draw_are_opposite_and_carry_over():
     assert a[4] < 0 < a[5]
     season(state, 2024)
     assert features(state, 1, 2)[0][4] == pytest.approx(a[4] / 2)
+
+
+def test_live_replay_equal_on_earlier_days_and_skip_unverified():
+    from scripts.nhl_penalty_trial import update, predict
+
+    games = pd.DataFrame(dict(game_date=pd.date_range("2026-11-01", periods=12), year=2026,
+                              home_team_id=1, away_team_id=2))
+    counts = {i: [[2, 1, 1], [5, 1, 3]] for i in range(12)}
+    rows = [dict(game_id=i, game_date=str(day.date()), counts=counts[i], home_team_id=1, away_team_id=2,
+                 provider_final=True, provider_pending_final=False, verified_stats=(i != 9),
+                 home_goal_count=2, away_goal_count=1) for i, day in enumerate(games.game_date)]
+    del counts[9]
+    _, x, _ = replay(games, counts)
+    spec = dict(through="2026-10-31", weights=[.1, -.3, .2, .4, .1, .2], state=initial())
+    season(spec["state"], 2026)
+    update(spec, rows[::-1], rows[10]["game_date"])
+    assert spec["through"] == rows[8]["game_date"]
+    assert predict(spec, rows[10], .5) == pytest.approx(1 / (1 + np.exp(-x[10] @ spec["weights"])))
+    with pytest.raises(ValueError):
+        predict(spec, rows[8], .5)
+
+
+def test_compaction_skips_missing_period_and_excludes_personal_data():
+    import json
+    from scripts.nhl_penalty_trial import compact
+
+    row = dict(provider_final=True, provider_pending_final=False, verified_stats=True, home_goal_count=2,
+               away_goal_count=1, penalties=[], home_code="TOR", away_code="NJD")
+    data = json.loads(compact(json.dumps([row]).encode()))[0]
+    assert data["counts"] is None and "penalties" not in data

@@ -65,7 +65,8 @@ def advance(spec, rows, target):
         spec["through"] = day
 
 
-def create(spec, game, record, now, digest):
+def create(spec, game, record, now, digest, *, predictor=predict, model_id=MODEL_ID, spec_hash=DIGEST,
+           method="single"):
     if (record["model"] != MODEL or record["spec"] != SPEC or record["league_id"] != 4
             or not aligned(record, game) or not record["features_through"] < game["game_date"]
             or not spec["through"] < game["game_date"] or stamp(record["issued"]) > now
@@ -76,14 +77,14 @@ def create(spec, game, record, now, digest):
     base = record["probabilities"]["likelihood"]
     return {**{k: game[k] for k in (*IDENTITY, "scheduled_time_utc")}, "issued": now.isoformat(),
             "base_version": VERSION, "base_issued": record["issued"], "features_through": spec["through"],
-            "candidate": MODEL_ID, "digest": DIGEST, "schedule": digest, "baseline": base,
-            "single": predict(spec, game, base)}
+            "candidate": model_id, "digest": spec_hash, "schedule": digest, "baseline": base,
+            method: predictor(spec, game, base)}
 
 
-def grade(folder, rows):
+def grade(folder, rows, *, method="single", spec_hash=DIGEST):
     total = changes = 0
-    hits = dict(baseline=0, single=0)
-    brier = dict(baseline=0., single=0.)
+    hits = {"baseline": 0, method: 0}
+    brier = dict.fromkeys(hits, 0.)
     missing = []
     for g in rows:
         if not confirmed(g):
@@ -91,11 +92,11 @@ def grade(folder, rows):
         total += 1
         path = folder / f"pick-{g['game_id']}.json"
         pick = json.loads(path.read_bytes()) if path.exists() else None
-        if not pick or pick["digest"] != DIGEST or not aligned(pick, g):
+        if not pick or pick["digest"] != spec_hash or not aligned(pick, g):
             missing.append(g["game_id"])
             continue
         won = g["home_goal_count"] > g["away_goal_count"]
-        changes += int((pick["single"] >= .5) != (pick["baseline"] >= .5))
+        changes += int((pick[method] >= .5) != (pick["baseline"] >= .5))
         for k in hits:
             hits[k] += int((pick[k] >= .5) == won)
             brier[k] += (pick[k] - won)**2
@@ -105,11 +106,12 @@ def grade(folder, rows):
                 brier={k: v/n for k, v in brier.items()} if n else {})
 
 
-def run(daily, raw, source):
-    if hashlib.sha256(source).hexdigest() != DIGEST:
+def run(daily, raw, source, *, directory="nhl-period-trial", method="single", model_id=MODEL_ID,
+        spec_hash=DIGEST, update=advance, predictor=predict):
+    if hashlib.sha256(source).hexdigest() != spec_hash:
         raise ValueError("Changed specification")
     now = dt.datetime.now(dt.UTC)
-    folder = daily / "nhl-period-trial"
+    folder = daily / directory
     folder.mkdir(exist_ok=True)
     rows = json.loads(raw)
     if (not rows or any(g["league_id"] != 4 or not "2026-12-14" < g["game_date"] < END for g in rows)
@@ -123,14 +125,15 @@ def run(daily, raw, source):
         if path.exists() or not record.exists() or not 600 <= (start(g) - now).total_seconds() <= 4200:
             continue
         spec = json.loads(source)
-        advance(spec, rows, g["game_date"])
-        pick = create(spec, g, json.loads(record.read_bytes()), dt.datetime.now(dt.UTC), digest)
+        update(spec, rows, g["game_date"])
+        pick = create(spec, g, json.loads(record.read_bytes()), dt.datetime.now(dt.UTC), digest,
+                      predictor=predictor, model_id=model_id, spec_hash=spec_hash, method=method)
         if pick:
             snapshot = folder / (digest + ".json")
             if not snapshot.exists():
                 save(snapshot, {"rows": raw.decode()})
             save(path, pick)
-    report = grade(folder, cohort)
+    report = grade(folder, cohort, method=method, spec_hash=spec_hash)
     report.update(asof=now.isoformat(), scheduled=len(cohort), receipts=len(list(folder.glob("pick-*.json"))))
     save(folder / "latest.json", report, True)
     print(report)
