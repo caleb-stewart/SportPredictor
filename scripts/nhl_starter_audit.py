@@ -11,8 +11,8 @@ import pandas as pd
 from scripts.nhl_consensus_replay import checked
 from scripts.nhl_regulation import load
 from scripts.nhl_shot_context import boxes
-from scripts.nhl_shot_talent import PLAYERS, contributions, histories
-from scripts.nhl_starter_projection import Choices, project
+from scripts.nhl_shot_talent import PLAYERS, contributions
+from scripts.nhl_starter_projection import goalie_forecasts
 
 OFFICIAL = "4266db0ae26ad26ec0cf0e54c1855a31eb64f52be7d5141df81692c8e5a1d987"
 PREVIOUS = "e3495bf3eacb7cbcd3822ee30bc42f41fb934c7c2e3c6a5dc495f522c318ec76"
@@ -44,14 +44,9 @@ def score(frame, records):
 def run(root, dest):
     games = load(root)
     players, _ = boxes(root, games, contributions, PLAYERS)
-    choices = Choices(len(games))
-    histories(games, players, choices.record)
+    choices, _, _, _, _, observed = goalie_forecasts(games, players)
     index = pd.MultiIndex.from_product([games.index, ["H", "R"]], names=["game_id", "side"])
-    proxy = players.xs(1, level="role").reset_index().drop_duplicates(["game", "home"])
-    proxy["side"] = proxy.home.map({True: "H", False: "R"})
-    observed = proxy.set_index(["game", "side"]).player.reindex(index, fill_value=0).to_numpy()
     years = np.repeat(games.year.to_numpy(), 2)
-    project(choices, years, observed)
     frame = pd.DataFrame(dict(year=years, proxy=observed, learned=choices.picks), index=index)
     earlier = pd.read_csv(checked(root / "research/goalie-calibrated/rotation.csv", PREVIOUS),
                           index_col=["game_id", "side"])

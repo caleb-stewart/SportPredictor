@@ -18,6 +18,7 @@ class Choices:
     def __init__(self, n):
         self.x = np.zeros((2*n, 21, 12))
         self.ids = np.full((2*n, 21), -1, dtype=int)
+        self.probabilities = np.zeros((2*n, 21))
         self.frequency = np.zeros((2*n, 21))
         self.skill = np.zeros((2*n, 21))
 
@@ -78,6 +79,7 @@ def project(choices, years, observed):
         usual = choices.frequency[test].argmax(axis=1)
         values[test, 0] = (probs * choices.skill[test, :width]).sum(axis=1)
         values[test, 1] = choices.skill[test, best]
+        choices.probabilities[test, :width] = probs
         picks[test] = ids[test, best]
         ready[test] = True
         audit[int(year)] = dict(starts=int(verified[test].sum()),
@@ -88,7 +90,7 @@ def project(choices, years, observed):
     return values[::2] - values[1::2], ready[::2] & ready[1::2], audit
 
 
-def forecast(games, players):
+def goalie_forecasts(games, players):
     choices = Choices(len(games))
     original, enough = histories(games, players, choices.record)
     # Use shot records for labels only after saving the full pregame design.
@@ -101,6 +103,12 @@ def forecast(games, players):
     years = games.year.to_numpy()
     projected, ready, audit = project(choices, np.repeat(years, 2), observed)
     eligible = enough & ready
+    return choices, projected, eligible, original, audit, observed
+
+
+def forecast(games, players):
+    _, projected, eligible, original, audit, _ = goalie_forecasts(games, players)
+    years = games.year.to_numpy()
     corrections = dict(weighted=projected[:, :1], top=projected[:, 1:])
     frame = evaluate(games.copy(), corrections, eligible)
     matrix = design(games)

@@ -51,3 +51,15 @@ def test_starter_audit_counts_absences_and_ambiguous_starts():
     assert (audit["verifiable_proxy"], audit["proxy_errors"]) == (2, 1)
     assert audit["paired_hits"] == {"learned": 1, "model_pick": 1, "v4_pick": 1}
     assert audit["all_official_hits"]["model_pick"] == 2
+
+
+def test_save_rate_shift_uses_only_matching_sides_and_handles_unknowns():
+    from scripts.nhl_projected_saves import changes
+
+    choices = Choices(2)
+    choices.ids[:, :2] = [[1, 2], [3, 0], [4, 5], [6, 7]]
+    choices.probabilities[:, :2] = [[.3, .7], [.6, .4], [.2, .8], [.6, .4]]
+    rates = pd.DataFrame(dict(game_id=[10, 10, 10, 10], side=["H", "H", "R", "R"], pid=[1, 2, 3, 4],
+                              quality=[.02, .04, .01, .05], base_rate=[.01, .01, .02, .02]))
+    result = changes(pd.Index([10, 11]), choices, rates)
+    np.testing.assert_allclose(result, [[.030, .04], [0, 0]])
