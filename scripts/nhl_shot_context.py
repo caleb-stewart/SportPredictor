@@ -82,16 +82,18 @@ def summarize(x, value):
     return pd.DataFrame(data).groupby([x.game_id, x.isHomeTeam]).sum().unstack(fill_value=0)
 
 
-def boxes(root, games):
+def boxes(root, games, aggregate=summarize, extra=()):
     rows, labels, history, audit = [], [], [], {}
     for year, digest in FILES.items():
         group = games[games.year.eq(year)]
         path = checked(root / f"research/nhl-shots/shots_{year}.zip", digest)
-        raw = pd.read_csv(path, usecols=FIELDS)
+        raw = pd.read_csv(path, usecols=[*FIELDS, *extra])
         if not raw.season.eq(year).all():
             raise ValueError("Wrong season")
         raw.game_id += year * 1000000
-        x = audited(raw, group)
+        x = audited(raw.drop(columns=list(extra)), group)
+        for field in extra:
+            x[field] = raw.loc[x.index, field]
         matrix = design(x)
         if not np.isfinite(matrix).all() or len(x) == 0:
             raise ValueError("Invalid shot data")
@@ -99,7 +101,7 @@ def boxes(root, games):
             fit = LogisticRegression(max_iter=200).fit(np.vstack(rows), np.concatenate(labels))
             if fit.n_iter_[0] >= fit.max_iter:
                 raise ValueError("Shot model did not converge")
-            history.append(summarize(x, fit.predict_proba(matrix)[:, 1]))
+            history.append(aggregate(x, fit.predict_proba(matrix)[:, 1]))
         rows.append(matrix)
         labels.append(x.goal.to_numpy())
         audit[year] = dict(observed=int(raw.game_id.isin(group.index).sum()), usable=len(x),
