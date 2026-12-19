@@ -202,6 +202,10 @@ def run(root, dest):
     }
     enough = enough[games.index.get_indexer(frame.index)]
     result = {"valid": int(valid.sum()), "inputs": FILES}
+    report(frame, inputs, enough, result, dest)
+
+
+def report(frame, inputs, enough, result, dest):
     frame = evaluate(frame, inputs, enough)
     frame["eligible"] = enough
     for label, a, b in [("screen", 2018, 2021), ("check", 2022, 2024), ("recent", 2025, 2026),
