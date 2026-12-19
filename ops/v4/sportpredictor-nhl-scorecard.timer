@@ -1,0 +1,10 @@
+[Unit]
+Description=Check pregame NHL website coverage every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:0/5:45 UTC
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
