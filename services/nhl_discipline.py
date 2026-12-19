@@ -6,7 +6,11 @@ DECAYS = (.5**.1, .5**.025)
 OBSTRUCTION = {"tripping", "hooking", "interference", "holding"}
 
 
-def summarize(game):
+CONTACT = {"roughing", "boarding", "elbowing", "charging", "cross-checking", "illegal-check-to-head",
+           "kneeing", "checking-from-behind"}
+
+
+def summarize(game, *, by_type=False):
     codes = (game["home_code"], game["away_code"])
     if not all(codes) or codes[0] == codes[1]:
         raise ValueError("Missing team code")
@@ -32,7 +36,7 @@ def summarize(game):
         for side, event in events:
             counts[side][0] += 1
             counts[side][1] += event["descKey"] in OBSTRUCTION
-            counts[side][2] += bool(event.get("drawnBy"))
+            counts[side][2] += (event["descKey"] in CONTACT if by_type else bool(event.get("drawnBy")))
     return counts
 
 
