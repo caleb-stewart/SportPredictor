@@ -1,0 +1,7 @@
+# Forecasting the paths to a win
+
+Retain all regular-season games and the original V4.1 probabilities. Test whether a team's tendency to reach overtime, win in overtime or win shootouts is predictable from past games. Use only previous dates when estimating team effects and only earlier seasons for fitting regressions. Predict the chance of a tie in regulation before combining the conditional winner probabilities. Never select a prediction using how the target game actually ended.
+
+Use prior outcome ratings and V4.1 in five comparisons. Fit a single winner model as a control. Fit regulation winners separately, then treat every extra-time game as even, fit one extra-time winner model, or fit separate overtime and shootout models with a predicted shootout probability. Also compare an equal blend of the last model and V4.1. For 2015–16 through 2017–18 initialize the team and regression histories. Use 2018–19 through 2021–22 for selection. Rank by correct picks then log loss, requiring at least as many correct as V4.1 and lower Brier and log loss. Evaluate the same selection on the next three seasons then on 2025–26 and partial 2026–27 through December 14, regardless of the result. All seasons have already been reviewed, so no retrospective model will be promoted.
+
+Source for game endings is the [NHL archive](https://huggingface.co/datasets/jjerlee/nhl-analytics). The V4.1 reference uses [MoneyPuck.com](https://moneypuck.com/) expected goals.
