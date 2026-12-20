@@ -12,7 +12,7 @@ the first pick, the refresh, the first pick with a confirmed-goalie
 correction and the refreshed forecast with the same correction.
 The refreshed forecast is the primary comparison.
 
-Start at the December 20, 2026 18:00 UTC slate. Use the existing
+Start at the December 20, 2026 13:00 UTC slate. Use the existing
 goalie coefficient fitted on earlier seasons and only the Home Lab's
 timestamped NHL player-trial observations. Require matching game,
 teams, prior V4, scheduled start, observation and issue times.
@@ -46,3 +46,8 @@ source file hashes, issue times, and the goalie receipt digest when
 used. Provider coverage is monitored through no_goalie, no_refresh
 and missing. Missing records count as misses and never receive a
 retrospective prediction. This cohort ends July 1, 2027.
+
+The first read-only check at 09:40 UTC recomputed eight games and
+revealed an earlier ninth fixture at 13:00 UTC. Before any first
+forecast window opened, move the planned 18:00 UTC start to 13:00 UTC
+to include that game. No results or trial receipts existed at the time.

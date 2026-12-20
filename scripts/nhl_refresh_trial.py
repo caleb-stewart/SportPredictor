@@ -12,7 +12,7 @@ from scripts.nhl_consensus import END, IDENTITY, MODEL, SPEC, VERSION, aligned, 
 from scripts.nhl_live_scorecard import receipt
 from scripts.nhl_period_trial import confirmed
 
-BEGIN = stamp("2026-12-20T18:00:00Z")
+BEGIN = stamp("2026-12-20T13:00:00Z")
 METHODS = ("first", "refresh", "goalie", "joint")
 TRIAL = "nhl-refresh-1"
 COEFFICIENT = 0.23831850228015383  # player_trial.NHL_COEFFICIENT, verified in tests
