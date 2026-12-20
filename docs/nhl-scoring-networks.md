@@ -29,3 +29,25 @@ Measure incremental effects of the selected correction on the frozen
 14-input combination. Report corrected and lost calls on unanimous
 games and uncertainty using calendar weeks. Never use a target lineup,
 current-day goal record or final season player total in the forecast.
+
+## Results on December 20
+
+The data passed roster and goal checks on 14,068 of 14,078 games.
+Histories were sufficient on 1,760 of the 1,878 recent games. The
+selection retained V4.1. No alternative matched its screen winner count.
+
+| Adjustment | Screen / 4,533 | Check / 3,936 | Recent / 1,878 | Shared misses fixed / correct lost | Added to 14 forecasts, recent |
+|---|---:|---:|---:|---:|---:|
+| None | 2,726 | 2,396 | 1,077 | 0 / 0 | 1,093 |
+| Production | 2,723 | 2,391 | 1,080 | 8 / 12 | 1,092 |
+| Retention | 2,710 | 2,384 | 1,066 | 8 / 15 | 1,090 |
+| Change | 2,713 | 2,382 | 1,070 | 4 / 8 | 1,089 |
+| Concentration | 2,708 | 2,408 | 1,060 | 3 / 3 | 1,089 |
+| Combined | 2,715 | 2,390 | 1,074 | 10 / 12 | 1,097 |
+
+The three extra recent correct picks for production came with a
+simultaneous weekly interval of −1.13 to +1.45 percentage points and
+higher log loss. The four additional correct decisions in the last
+column were seen after comparing all methods and are exploratory.
+Do not promote. Run python -m scripts.nhl_scoring_networks with the
+private root and an unused destination after the December extension.
