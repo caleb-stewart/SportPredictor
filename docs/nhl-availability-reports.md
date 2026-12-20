@@ -33,3 +33,29 @@ same observations. Give full-schedule results through December 18 for
 2026–27 and for both recent seasons together with paired uncertainty.
 Report coverage and mistakes corrected and introduced on consensus
 decisions. These are exploratory replays with no automatic promotion.
+
+## Findings on December 20
+
+Of 422 games, three were beyond the December 18 evaluation cutoff.
+303 reports inside the evaluation period arrived less than a minute
+before scheduled start, and 14 more had review flags. Of the 102 that
+passed, 84 had the required 12-game histories. Among 3,038 matched
+regular skater observations, 346 missed the game. Reports missed 107
+participation decisions versus 209 for the last game and 273 for the
+last three. Observations for the same players and teams are correlated.
+
+| Correction | V4.1 current / 566 | Fourteen current / 566 | Fourteen recent / 1,878 | Shared mistakes fixed / correct lost on fourteen |
+|---|---:|---:|---:|---:|
+| None | 343 | 348 | 1,093 | 0 / 0 |
+| Value | 342 | 348 | 1,093 | 2 / 1 |
+| Count | 340 | 348 | 1,093 | 0 / 1 |
+| Stars | 340 | 346 | 1,091 | 2 / 1 |
+| Incremental | 343 | 349 | 1,094 | 1 / 1 |
+
+The extra correct pick for the incremental method came with a
+simultaneous weekly 95% interval of −0.71 to +1.07 percentage points on
+the full current season. Brier on the 84 eligible games rose from
+0.20613 to 0.20626. No promotion. Run python -m
+scripts.nhl_availability_reports with the private V4 root and an unused
+destination. The archived source is research/availability/live.csv.gz.
+Verify the hash before analysis. The public export can change over time.
