@@ -24,3 +24,25 @@ fallbacks separately. Count every verified final in accuracy even
 when the record is missing. Compare Brier scores on matched receipts.
 Do not overwrite existing records, relabel simulations as live or
 write to the public API. The worker must make no provider requests.
+
+## Operation
+
+Deploy a clean archive of scripts, services and ops/v4 under
+~/.local/share/sportpredictor/refresh-worker/COMMIT on the Home Lab.
+Reuse the preview worker IMAGE and frozen nhl-spec.json. Repoint
+current and install both sportpredictor-nhl-refresh units. The
+container has no network and read-only model and daily inputs. Only
+the private nhl-refresh-trial directory accepts writes. Run
+ops/v4/refresh-trial.sh --probe to check computation for the next
+24 hours without issuing or grading any picks. Start the service,
+inspect its latest.json, then enable the timer. Stopping the timer
+leaves the website and all other model trials unchanged.
+
+The latest daily NHL snapshot must be at most 30 minutes old.
+When an earlier final is unresolved, skip the recalculation and
+retain the first forecast at the fallback deadline. The trial stores
+the original and updated schedule checksums, component probabilities,
+source file hashes, issue times, and the goalie receipt digest when
+used. Provider coverage is monitored through no_goalie, no_refresh
+and missing. Missing records count as misses and never receive a
+retrospective prediction. This cohort ends July 1, 2027.
