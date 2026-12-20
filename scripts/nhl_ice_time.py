@@ -47,7 +47,7 @@ def players(folder):
     return pd.concat(frames, ignore_index=True)
 
 
-def matrices(games, records):
+def matrices(games, records, *, player_ids=None):
     rows = records[records.game_id.isin(games.index)].copy()
     if rows.duplicated(["game_id", "player_id"]).any() or not rows.teamloc.isin(["home", "away"]).all():
         raise ValueError("Ambiguous player record")
@@ -66,6 +66,8 @@ def matrices(games, records):
     groups = {}
     for name, subset in [("skater", rows[~rows.goalie]), ("goalie", rows[rows.goalie])]:
         ids = pd.Index(subset.player_id.unique())
+        if player_ids is not None:
+            player_ids[name] = ids
         groups[name] = []
         for side in ("home", "away"):
             f = subset[subset.teamloc == side]
@@ -210,9 +212,9 @@ def report(frame, inputs, enough, result, dest):
     summarize_predictions(frame, list(inputs), enough, result, dest)
 
 
-def summarize_predictions(frame, inputs, enough, result, dest):
+def summarize_predictions(frame, inputs, enough, result, dest, *, periods=None):
     frame["eligible"] = enough
-    for label, a, b in [("screen", 2018, 2021), ("check", 2022, 2024), ("recent", 2025, 2026),
+    for label, a, b in periods or [("screen", 2018, 2021), ("check", 2022, 2024), ("recent", 2025, 2026),
                         ("2025", 2025, 2025), ("2026", 2026, 2026)]:
         group = frame[frame.year.between(a, b)]
         stats = scores(group, ["likelihood", *inputs])
