@@ -325,7 +325,8 @@ def test_active_model_changes_without_restart_and_keeps_replay_separate(db, monk
     assert model_release.active("nhl") is None
 
 
-def test_failed_activation_restores_previous_selection(tmp_path, monkeypatch):
+@pytest.fixture
+def release_cli(monkeypatch):
     import importlib.util
     from pathlib import Path
     folder = Path(__file__).resolve().parents[1] / "ops" / "league-data"
@@ -333,6 +334,21 @@ def test_failed_activation_restores_previous_selection(tmp_path, monkeypatch):
     spec = importlib.util.spec_from_file_location("rollover", folder / "model.py")
     cli = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cli)
+    return cli
+
+
+def test_status_before_first_release_is_read_only(tmp_path, monkeypatch, capsys, release_cli):
+    import sys
+
+    monkeypatch.setattr(release_cli, "REPORTS", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["model.py", "whl", "status"])
+    release_cli.main()
+    assert capsys.readouterr().out.strip() == "whl baseline previous baseline"
+    assert not (tmp_path / "model-releases").exists()
+
+
+def test_failed_activation_restores_previous_selection(tmp_path, monkeypatch, release_cli):
+    cli = release_cli
     directory = tmp_path / "nhl"
     directory.mkdir()
     cli.point(directory / "active", "v4")

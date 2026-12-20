@@ -128,6 +128,10 @@ def main():
     if args.action in ("check", "activate") and not args.version:
         parser.error("Specify a candidate version")
     directory = REPORTS / "model-releases" / args.league
+    # A league using the baseline may have no release directory yet.
+    if args.action == "status" and not directory.exists():
+        switch(directory, args.action, args.version)
+        return
     with (directory / ".writer.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         switch(directory, args.action, args.version)
