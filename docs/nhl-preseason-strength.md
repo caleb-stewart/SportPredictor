@@ -39,3 +39,29 @@ including individual seasons, paired weekly intervals, changes on
 unanimous decisions and the effect by stage of season. Use the same
 methods for both reference forecasts. Do not change production based
 on partial-season results.
+
+## Results on December 20
+
+10,342 of the 10,347 games had available priors. Five fell on the
+publication date and retained their baseline. The screen selected
+25% with V4.1 and 50% with fourteen inputs, each fading over 25 games.
+
+| Method | V4.1 screen / check / recent | Fourteen screen / check / recent |
+|---|---:|---:|
+| Existing | 2,726 / 2,396 / 1,077 | 2,729 / 2,393 / 1,093 |
+| Prior alone | 2,637 / 2,337 / 1,019 | 2,637 / 2,337 / 1,019 |
+| 25% | 2,742 / 2,388 / 1,079 | 2,743 / 2,377 / 1,084 |
+| 50% | 2,736 / 2,388 / 1,069 | 2,746 / 2,381 / 1,078 |
+| 75% | 2,738 / 2,379 / 1,058 | 2,725 / 2,369 / 1,066 |
+| 50% slow | 2,737 / 2,387 / 1,058 | 2,731 / 2,378 / 1,065 |
+| Learned | 2,724 / 2,387 / 1,068 | 2,728 / 2,385 / 1,073 |
+
+The selected V4.1 adjustment gained six last season and lost four
+this season. The net change was +0.11 percentage points, simultaneous
+weekly 95% interval −2.27 to +2.48. Among consensus games it lost
+one correct decision without fixing any. The selected 14-model
+adjustment lost six early, nine in midseason, and broke even beyond
+50 games. No promotion. Run python -m scripts.nhl_preseason_strength
+with the V4 root and an unused destination. The original dated tables
+are identified by digest in research/preseason/source. Use alt25.html
+for 2025 because that article's last modification predates the season.
