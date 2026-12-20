@@ -33,3 +33,28 @@ following seasons through December 18, 2026 separately and pooled.
 Use simultaneous weekly intervals over all six alternatives per baseline.
 Check corrections to unanimous decisions and coverage without a current
 quote. Archive times are not local timestamps. No retrospective promotion.
+
+## Outcome
+
+The filters had enough history for 1,641 of 1,878 recent games, including
+498 without a qualifying current price. They did not use the current
+price even when available.
+
+| Correct winners | V4.1 screen | V4.1 recent | Expanded screen | Expanded recent |
+|---|---:|---:|---:|---:|
+| Starting forecast | 790 | 1,077 | 791 | 1,099 |
+| Strength half | 781 | 1,058 | 782 | 1,076 |
+| Strength full | 781 | 1,043 | 781 | 1,049 |
+| Strength confidence | 788 | 1,061 | 785 | 1,077 |
+| Residual half | 797 | 1,067 | 794 | 1,091 |
+| Residual full | 793 | 1,062 | 783 | 1,090 |
+| Residual confidence | 796 | 1,072 | 795 | 1,095 |
+
+The selected half residual for V4.1 gained two and lost six unanimous
+picks. The selected confidence-weighted residual for the expanded forecast
+gained seven and lost seven unanimous picks. Overall it lost four in the
+full 2025–26 season and broke even in the partial season. Its simultaneous
+95% interval for accuracy change is −1.63 to +1.20 percentage points.
+Recent log loss fell from 0.672901 to 0.672690. Neither qualifies for the
+trial. Run scripts.nhl_market_memory with the V4 root and an unused
+directory to reproduce both comparisons.
