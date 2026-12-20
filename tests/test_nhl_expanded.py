@@ -8,6 +8,7 @@ from scripts import nhl_combination_trial as nine, nhl_expanded_trial as trial, 
 from scripts.nhl_consensus import MODEL, SPEC, VERSION, save
 from scripts.nhl_disagreement import MODELS
 from scripts.nhl_expanded_inputs import upcoming
+from scripts import nhl_expanded_verify as verify
 from scripts.nhl_refresh_trial import BEGIN, digest
 
 GID = 2026020577
@@ -39,6 +40,10 @@ def test_full_and_split_agree_with_frozen_rules():
 
 
 def test_issue_verify_fallback_and_grade(tmp_path):
+    dataset = tmp_path
+    tmp_path = dataset/verify.DAILY
+    tmp_path.mkdir(parents=True)
+
     def before(minutes):
         return BEGIN-dt.timedelta(minutes=minutes)
     issued = before(55).isoformat()
@@ -74,6 +79,16 @@ def test_issue_verify_fallback_and_grade(tmp_path):
     pick = observe(30)
     assert pick["route"] == "split" and pick["reference"] < .5 < pick["half"]
     assert observe(45) is None
+    stamped = dict(pick, schedule=digest(raw))
+    verify.check_pick(dataset, spec, MIX, stamped, raw)
+    with pytest.raises(ValueError, match="Prediction changed"):
+        verify.check_pick(dataset, spec, MIX, dict(stamped, half=.4), raw)
+    with pytest.raises(ValueError, match="schedule"):
+        verify.check_pick(dataset, spec, MIX, stamped, raw+b" ")
+    archive = json.dumps(dict(packet, schedule=digest(raw))).encode()
+    assert verify.check_packet(archive, archive, raw) == 1
+    with pytest.raises(ValueError, match="changed"):
+        verify.check_packet(archive, archive+b" ", raw)
     for bad in [dict(packet, through=DAY), dict(packet, issued=before(11).isoformat()),
                 dict(packet, coverage=dict(packet["coverage"], shots=dict(through="2026-12-16"))),
                 dict(packet, games={str(GID):dict(GAME, home_team_id=3, values=EXTRA)})]:

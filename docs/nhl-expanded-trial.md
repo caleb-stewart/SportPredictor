@@ -42,3 +42,10 @@ within 3e-16 on all 566 games. The four methods got 343, 346, 348 and
 To roll back, disable the new timers and restore the previous private
 v4-worker/current symlink. The comparison has no website or database
 writes. Keep all receipts and all archived weights.
+
+Each scheduled private backup now runs scripts.nhl_expanded_verify after
+the nine-member verifier. Compare the packet byte-for-byte with the
+research host's original, check the archived source schedule and fixture
+identities, then recalculate issued probabilities with the pinned weights
+and original timestamps. The check does not rerun model training or
+prove accuracy. Confirm coverage separately from the trial scorecard.
