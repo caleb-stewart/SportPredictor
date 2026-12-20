@@ -101,6 +101,16 @@ def daily_goalies(client, root, games):
     return validated_goalies(records, games)
 
 
+def team_context(data, games):
+    """Retain the matched rows of the existing download for independent replays."""
+    stream = io.BytesIO(data)
+    header = stream.readline()
+    index = header.strip().split(b",").index(b"gameId")
+    allowed = {str(int(gid)).encode() for gid in games.game_id}
+    lines = (line for line in stream if line.split(b",", index + 1)[index] in allowed)
+    return gzip.compress(header + b"".join(lines), mtime=0)
+
+
 def daily_quality(client, root, day, games):
     # Keep the exact model inputs and the source digest. Avoid a second
     # historical archive for each day's 129 MB rolling league file.
@@ -109,6 +119,12 @@ def daily_quality(client, root, day, games):
         response = client.get(MONEYPUCK, timeout=90).raise_for_status()
         data = team_file(response.content)
         q = shot_quality(io.BytesIO(data), games)
+        context = root / f"situations-{day}.csv.gz"
+        if not context.exists():
+            try:
+                atomic(context, team_context(data, games))
+            except (OSError, ValueError, IndexError) as error:
+                print("Optional NHL context archive unavailable", type(error).__name__, file=sys.stderr)
         first_write(
             path,
             {

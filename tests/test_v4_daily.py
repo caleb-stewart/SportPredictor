@@ -182,3 +182,13 @@ def test_100_game_reviews_are_independent_and_immutable(tmp_path):
     assert not corrected["both_leagues_ready_for_review"]
     assert corrected["leagues"]["nhl"]["lineup_review"]["status"] == "recheck_results"
     assert path.read_bytes() == frozen
+
+
+def test_team_context_keeps_only_requested_rows_from_existing_export():
+    import gzip
+    from types import SimpleNamespace
+    from scripts.v4_daily import team_context
+
+    raw = b"team,gameId,stat\r\nA,11,31\r\nB,1,99\r\nC,11,17\r\n"
+    assert gzip.decompress(team_context(raw, SimpleNamespace(game_id=[11]))) == (
+        b"team,gameId,stat\r\nA,11,31\r\nC,11,17\r\n")
