@@ -1,0 +1,9 @@
+# A prospective comparison using forecasts already collected at home
+
+## Design
+
+The [exploratory combination](nhl-split-strategy.md) used several components available only in historical experiments. Use exactly the nine deployable components available in timestamped private receipts. These are V4.1, V4, independent goals, linked schedule, season form, slow Elo SVM with K 10 and 50% carry, linked SVM, the single regulation estimator and the joint penalty estimator. The last two have their own pregame trials. This is a new model. Do not transfer the 14-model replay results to it.
+
+Fit the regularized convex logistic blend on prior seasons as in the disagreement study. Compare the blend on every game to using it only on disagreement. When all nine agree, test unchanged V4.1 and the joint UTC schedule adjustment at half and full weight on log odds. Select from these four strategies using the 2018–19 to 2021–22 screen with the same accuracy, log loss and Brier requirements and tie breaks. Report 2022–25 and the recent 1,847 games through December 14, counting every game. Always retain the pooled plus full-timing rule as a separate exploratory private pregame test, regardless of the initial screen, because it motivated this study. Freeze its weights using only pre-2026–27 seasons and the prior game history through December 14.
+
+Start the new prospective cohort with the December 20, 2026 03:00 UTC game. Require observation of each component before issuance. Wait for all inputs through the last pregame observation window, then keep V4.1 if a component is missing. Record incomplete inputs and missing forecasts, retaining all verified games in the denominator. No public writes and no added NHL requests. Data include NHL GameCenter, [jjerlee](https://huggingface.co/datasets/jjerlee/nhl-analytics) and [MoneyPuck.com](https://moneypuck.com/data.htm).
