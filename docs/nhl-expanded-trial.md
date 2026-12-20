@@ -43,7 +43,7 @@ To roll back, disable the new timers and restore the previous private
 v4-worker/current symlink. The comparison has no website or database
 writes. Keep all receipts and all archived weights.
 
-Each scheduled private backup now runs scripts.nhl_expanded_verify after
+Each scheduled private backup now runs scripts.nhl_expanded_verify alongside
 the nine-member verifier. Compare the packet byte-for-byte with the
 research host's original, check the archived source schedule and fixture
 identities, then recalculate issued probabilities with the pinned weights
