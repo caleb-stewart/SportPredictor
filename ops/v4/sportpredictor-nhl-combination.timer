@@ -1,0 +1,10 @@
+[Unit]
+Description=Record the NHL combination trial every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:04/5:25 UTC
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

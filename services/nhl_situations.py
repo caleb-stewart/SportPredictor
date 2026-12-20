@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from services.nhl_turnaround import CLUB
+
 EVEN = ["adjusted_quality", "shot_credit", "possession", "danger"]
 POWER = ["power_attack", "kill_defense", "opportunity"]
 CONVERSION = ["finish", "stop"]
@@ -91,17 +93,6 @@ def observations(df, games, quality):
             )
         )
     return dict(zip(index.index[eligible], np.stack(rows, axis=1), strict=True))
-
-
-ZONES = {
-    "New_York": (*range(1, 16), 17, 29),
-    "Chicago": (16, 18, 19, 25, 30, 52),
-    "Denver": (20, 21, 22, 59, 68),
-    "Los_Angeles": (24, 26, 28, 54, 55),
-    "Vancouver": (23,),
-    "Phoenix": (27, 53),
-}
-CLUB = {i: z for z, teams in ZONES.items() for i in teams}
 
 
 @lru_cache(maxsize=65536)
