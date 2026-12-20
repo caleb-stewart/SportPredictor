@@ -27,7 +27,7 @@ write to the public API. The worker must make no provider requests.
 
 ## Operation
 
-Deploy a clean archive of scripts, services and ops/v4 under
+Deploy a clean archive of core, db, schemas, scripts, services and ops/v4 under
 ~/.local/share/sportpredictor/refresh-worker/COMMIT on the Home Lab.
 Reuse the preview worker IMAGE and frozen nhl-spec.json. Repoint
 current and install both sportpredictor-nhl-refresh units. The
