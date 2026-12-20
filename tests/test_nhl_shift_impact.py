@@ -54,3 +54,21 @@ def test_monthly_ridge_solver_matches_dense():
     penalty = np.array([25., 25., 1.])
     np.testing.assert_allclose(solve(csr_matrix(gram), x.T@y, penalty),
                                np.linalg.solve(gram+np.diag(penalty), x.T@y))
+
+
+def test_pair_attribution_and_earlier_only_history():
+    from scripts.nhl_pair_continuity import aggregate, design
+    frame, shots = sample()
+    shots.loc[::2, [f"h{i}" for i in range(5)]] = np.array([8000001, 8000002, 8000003, 8000004, 8000010])
+    other = shots.assign(sequence=1, sign=-shots.sign)
+    other["h4"] = 8000013
+    shots = pd.concat([shots, other], ignore_index=True)
+    freq, values = aggregate(frame, shots)
+    assert (np.asarray(freq.sum(axis=1)) == 20).all()
+    np.testing.assert_allclose(values.sum(axis=0), np.zeros(3), atol=1e-10)
+    results, ready, count = design(frame, shots)
+    assert count > 20 and not ready[:5].any() and ready[5:].all()
+    shots.loc[shots.game_id.ge(12), "h4"] = 8000015
+    changed, _, _ = design(frame, shots)
+    np.testing.assert_allclose(results["combined"][:13], changed["combined"][:13], atol=1e-10)
+    assert not np.allclose(results["combined"][13:], changed["combined"][13:])

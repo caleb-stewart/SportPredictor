@@ -23,3 +23,23 @@ forecasts elsewhere. Fit log-odds offsets on earlier seasons only.
 Select separately against V4.1 and the expanded half-adjustment using
 the same screen, periods, metrics and uncertainty calculations as the
 shift study. No changes to live predictions based on this evaluation.
+
+## Results
+
+Across 84,348 distinct pairs, both historical screens kept their starting
+forecast. The player pair variables changed 1,695 eligible forecasts or
+left their probability at baseline. Each comparison scored all 1,878
+recent games.
+
+| Correct picks | V4.1 screen | V4.1 check | V4.1 recent | Expanded screen | Expanded check | Expanded recent |
+|---|---:|---:|---:|---:|---:|---:|
+| Starting model | 2,726 | 2,396 | 1,077 | 2,722 | 2,388 | 1,099 |
+| Continuity | 2,712 | 2,404 | 1,073 | 2,710 | 2,388 | 1,086 |
+| Pair performance | 2,743 | 2,394 | 1,069 | 2,744 | 2,384 | 1,087 |
+| Changes | 2,723 | 2,390 | 1,076 | 2,736 | 2,381 | 1,096 |
+| Combined | 2,719 | 2,396 | 1,076 | 2,719 | 2,378 | 1,078 |
+
+Pair performance lowered recent log loss for both methods, from 0.674375
+to 0.673825 and from 0.672901 to 0.672534 respectively. It cost eight
+and twelve winners. None qualifies for promotion. Reproduce with
+scripts.nhl_pair_continuity using the immutable matched shots.
