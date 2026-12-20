@@ -25,3 +25,23 @@ The screen selected pooled. The recent simultaneous weekly interval on the gain 
 Use python -m scripts.nhl_live_combination with the private V4 root and a new destination. The script checks the two live formulas against the full partial-season replay. Reproduce twice before transferring the checksum-pinned combination.json. Install a clean archive of scripts, services and ops/v4 under ~/.local/share/sportpredictor/combination-worker on the Home Lab, with the spec in its root and current pointing at that release. Use the sportpredictor-nhl-combination service and timer. The worker reads existing receipts and runs one local read-only schedule query every five minutes.
 
 Keep the first complete matched forecast 10–70 minutes before scheduled start. With under 20 minutes remaining and more than ten, explicitly record the reference fallback for unavailable secondary inputs. Missing V4.1 means no receipt. Unmatched finals count against the schedule score. Store immutable picks and schedule snapshots and read latest.json under daily/20261214/nhl-combination-trial. Hashes and issuance times allow offline verification. The timer can be disabled independently of website operations. This version ends at the July 2027 season boundary.
+
+## Independent off-host verification
+
+The local backup can run scripts.nhl_verify_receipts as a post-step.
+It opens the newest completed backup manifest and the frozen private
+research/live-combination-01/combination.json. For every trial receipt
+in that manifest it checks the original schedule hash, eligibility,
+source identities and issue times, then recomputes both probabilities.
+A missing input at issuance may exist later. A fallback still requires
+ineligible or missing inputs at issuance and the original reference
+probability. A mismatch fails the service after the backup has been
+saved. This verifies reproducibility of the stored records. It cannot
+prove an external provider's timestamp or the machine's clock.
+
+Install the scripts and services directories from a clean Git archive
+under ~/.local/share/sportpredictor/receipt-verifier/COMMIT and point
+current there. Place ops/v4/verify-nhl-receipts.conf in the local
+systemd user drop-in directory for sportpredictor-v4-backup.service.
+Reload user units and check the journal after a manual backup. To
+remove the check, remove just that drop-in and reload user units.
