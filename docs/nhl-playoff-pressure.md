@@ -34,3 +34,27 @@ whole schedule including the early games with little playoff pressure.
 Report simultaneous weekly intervals and the late-game contribution.
 Data include NHL results from [jjerlee](https://huggingface.co/datasets/jjerlee/nhl-analytics)
 and earlier forecasts using [MoneyPuck.com](https://moneypuck.com/data.htm).
+
+## December 20 findings
+
+| Estimate | V4.1 screen / check / recent | Fourteen screen / check / recent |
+|---|---:|---:|
+| No change | 2,726 / 2,396 / 1,077 | 2,729 / 2,393 / 1,093 |
+| Qualification chance | 2,720 / 2,397 / 1,084 | 2,712 / 2,396 / 1,093 |
+| Qualification swing | 2,728 / 2,396 / 1,077 | 2,718 / 2,393 / 1,095 |
+| Final 20 | 2,725 / 2,399 / 1,077 | 2,726 / 2,399 / 1,094 |
+| Division lead | 2,720 / 2,388 / 1,078 | 2,725 / 2,389 / 1,085 |
+| Combined | 2,706 / 2,392 / 1,073 | 2,713 / 2,384 / 1,086 |
+| Fixed | 2,724 / 2,396 / 1,079 | 2,730 / 2,395 / 1,093 |
+
+The initial choices were qualification swing for V4.1 and the fixed
+rule for 14 inputs. Both had zero net change across recent games, with
+simultaneous weekly intervals of ±0.70 and ±0.89 percentage points.
+Neither changed the count correct on the 327 late games.
+
+Increasing simulation draws to 1,024 kept both choices and their
+recent counts unchanged. The combined adjustment changed 23 recent
+picks on the 14-input reference. Its partial 350/566 became 348/566
+and the recent total went from 1,086 to 1,085. Do not promote.
+Reproduce using python -m scripts.nhl_playoff_pressure, the V4 root
+and a fresh directory. For the sensitivity check pass 1024 to design.
