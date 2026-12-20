@@ -1,0 +1,9 @@
+# Missing regulars and returns
+
+## Plan before measuring winners
+
+Use three seasons of [NHL contracts](https://github.com/ehlersio/nhl-contracts), the [player box archive](https://huggingface.co/datasets/jjerlee/nhl-analytics) and V4.1 (including [MoneyPuck.com](https://moneypuck.com/data.htm)). The open injured reserve table's 1,109 current season entries refer to just 34 identified players. Do not count them as separate injuries or interpret a missing skater as injured. A player can miss games because of injury, trades, healthy scratches or other reasons.
+
+For each team use the previous 12 validated games of the current season as a reference. For each skater in at least six, compare appearance frequency to a projection from the preceding one or three games. A positive difference indicates a possible return. Weight the change in appearances by the annual value above one million dollars, capped at nine million, with unknowns at three million as in the contract study. Also try a count-only adjustment, a high-value group limited to reported amounts of at least six million, and a simple fit on the changes and counts. All contract signals require publication and signing on or before the date two days before the target.
+
+Apply 0.015 log odds per million for value changes and 0.04 per regular for counts. Compare home minus away. Require 12 preceding valid games for both clubs, keeping V4.1 whenever unavailable. Use 2024–25 for screening fixed formulas, previous seasons only from 2024 for the logistic fit, the same selection rule and full-schedule evaluation as the contract study. Separately check the ability to predict absences against real observations from the existing Home Lab lineup worker, with no game outcomes used for the absence audit. Keep actual lineups and final box identities out of every game forecast.
