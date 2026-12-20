@@ -90,9 +90,13 @@ def project(choices, years, observed):
     return values[::2] - values[1::2], ready[::2] & ready[1::2], audit
 
 
-def goalie_forecasts(games, players):
+def goalie_forecasts(games, players, *, fixture_dates=None):
     choices = Choices(len(games))
-    original, enough = histories(games, players, choices.record)
+    def record(i, side, previous, date, effects):
+        actual = fixture_dates.get(games.index[i], date)
+        choices.record(i, side, previous, actual, effects)
+
+    original, enough = histories(games, players, choices.record if fixture_dates is None else record)
     # Use shot records for labels only after saving the full pregame design.
     goalies = players.xs(1, level="role").reset_index().drop_duplicates(["game", "home"])
     observed = np.zeros(2*len(games), dtype=int)

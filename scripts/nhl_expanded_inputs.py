@@ -69,7 +69,7 @@ def build_frame(root, rows, day):
     return frame, recent, fixtures
 
 
-def team_data(root, recent, fixtures, extra):
+def rating_data(root, recent, fixtures, extra):
     bundle = joblib.load(prior.checked(root/"models/20261214/nhl/private.joblib", prior.TRUSTED["nhl"]))
     games = pd.concat([bundle["games"], recent], ignore_index=True)
     files = [(prior.checked(root/"snapshots/2026-12-14/moneypuck.csv.gz", prior.ORIGINAL), bundle["games"]),
@@ -95,15 +95,24 @@ def team_data(root, recent, fixtures, extra):
     x["slow_win"] = POINT * paths(games, {"slow_win": (SLOW_K, .5)}, fixtures).slow_win
     all_games = pd.concat([games, fixtures], ignore_index=True)
     x = x.join(context(all_games, observed)).join(all_games.set_index("game_id")[["year", "home_win"]])
+    return x, boxes, all_games, observed, quality
+
+
+def fit_ratings(x):
     test = x[x.year == 2026]
     out = pd.DataFrame(index=test.index)
     for key, cols in zip(RATINGS, [rating_lab.variants("nhl")[RATINGS[0]],
                                   prior.nhl_situations.plans()[RATINGS[1]]], strict=True):
         out[key] = rating_lab.fit_predict(key, x[x.year < 2026], test, cols)
-    return out, boxes
+    return out
 
 
-def shifts(root, frame, power_boxes, extra):
+def team_data(root, recent, fixtures, extra):
+    x, boxes, *_ = rating_data(root, recent, fixtures, extra)
+    return fit_ratings(x), boxes
+
+
+def shot_data(root, frame, extra):
     past = frame[frame.game_date.le(LAST)]
     history, _ = events.boxes(root, past)
     more = frame[frame.game_date.gt(LAST) & frame.home_win.notna()]
@@ -124,11 +133,20 @@ def shifts(root, frame, power_boxes, extra):
         extension = raw[raw.game_id.isin(more.index)]
     style, _ = shots.boxes(root, frame, collect, goalie.PLAYERS, extension=extension)
     players, chances = [pd.concat(parts[k], verify_integrity=True) for k in ("players", "quality")]
+    return style, history, players, chances
+
+
+def shifts(root, frame, power_boxes, extra, *, queries=None):
+    style, history, players, chances = shot_data(root, frame, extra)
+    dates = None
+    if queries is not None:
+        dates = queries["fixture_date"].to_dict()
+        frame = pd.concat([frame, queries], verify_integrity=True).sort_values("game_date", kind="stable")
     out = frame[prior.KEYS].copy()
     for key, data in (("style", style), ("discipline", history)):
         inputs, ready = shots.histories(frame, data, (key,))
         evaluate(out, {key:inputs[key]}, ready)
-    _, projected, ready, *_ = goalie.goalie_forecasts(frame, players)
+    _, projected, ready, *_ = goalie.goalie_forecasts(frame, players, fixture_dates=dates)
     evaluate(out, {"weighted": projected[:, :1]}, ready)
     slow, _, ready = latent.design(frame, chances, .0004)
     fast, _, _ = latent.design(frame, chances, .0025)
@@ -136,6 +154,7 @@ def shifts(root, frame, power_boxes, extra):
     inputs, ready = power.design(frame, power_boxes)
     evaluate(out, {"overall": inputs["overall"]}, ready)
     coverage = {}
+    more = frame[frame.game_date.gt(LAST) & frame.home_win.notna()]
     for name, ids in [("teams", list(power_boxes)), ("shots", style.index), ("events", history.index)]:
         seen = frame.loc[frame.index.intersection(ids), "game_date"]
         coverage[name] = dict(through=str(seen.max().date()), missing=more.index.difference(ids).tolist())
