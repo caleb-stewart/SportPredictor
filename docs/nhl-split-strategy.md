@@ -1,0 +1,7 @@
+# Separate decisions on disputed and unanimous games
+
+The [start-time analysis](nhl-puck-drop.md) suggested using the joint timing correction only where 14 earlier predictions agreed. This was motivated by the recent results. Reusing these games may exaggerate its performance. Only a new pregame comparison can resolve this concern.
+
+For split decisions compare three frozen combinations from the [disagreement study](nhl-disagreement.md), namely the all-game logistic combination, the split-only logistic combination and the majority vote. For unanimous decisions keep V4.1, apply the joint correction in full, or apply half its log-odds change. Include one adaptive strategy that chooses between these nine combinations separately at the start of each season by most correct then lowest log loss in previous seasons. Require at least 500 previous games. Retain V4.1 when history is insufficient. Do not feed current-season results into any selection. Count correct predictions over every scheduled game.
+
+Select a reference challenger by 2018–19 to 2021–22 results, requiring accuracy at least V4.1 and better log loss and Brier. Rank by winner count then log loss. Check without changing selection on 2022–23 to 2024–25 and recent 2025–26 plus 2026–27 through December 14. Measure simultaneous weekly intervals and split performance. Report the schedule adjustment's incremental contribution separately. Inputs include NHL game records, [jjerlee](https://huggingface.co/datasets/jjerlee/nhl-analytics) and [MoneyPuck.com](https://moneypuck.com/data.htm).
