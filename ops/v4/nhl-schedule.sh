@@ -16,6 +16,10 @@ if sys.argv[1] in ("penalty-audit", "penalty"):
         scorebar_snapshot->'homeTeam'->>'abbrev' AS home_code,
         scorebar_snapshot->'awayTeam'->>'abbrev' AS away_code,
         scorebar_snapshot->'summary'->'penalties' AS penalties"""
+if sys.argv[1] == "expanded":
+    extra = """, season_id, home_shots_on_goal_total, away_shots_on_goal_total,
+        scorebar_snapshot->'homeTeam'->>'abbrev' AS home_code,
+        scorebar_snapshot->'awayTeam'->>'abbrev' AS away_code"""
 with SessionLocal() as db:
     rows = db.execute(text(f"""
       SELECT game_id, league_id, home_team_id, away_team_id, game_date, scheduled_time_utc, status,

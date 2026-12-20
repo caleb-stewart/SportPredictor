@@ -1,0 +1,8 @@
+[Unit]
+Description=Maintain NHL expanded pregame inputs (%i)
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.local/share/sportpredictor/expanded-worker/current/ops/v4/expanded-inputs.sh %i
+TimeoutStartSec=20min

@@ -39,20 +39,26 @@ def boxes(root, frame):
         valid = shot_quality(path, subset)
         data = pd.read_csv(path, usecols=COLUMNS)
         verified = observations(data, subset, valid)
-        gid = list(verified)
-        # Opponent's 5-on-4 production is the defending team's 4-on-5 concession.
-        for side in ("HOME", "AWAY"):
-            at_home = data.home_or_away.eq(side)
-            pp = data[at_home & data.situation.eq("5on4") & data.gameId.isin(gid)].set_index("gameId")
-            even = data[at_home & data.situation.eq("5on5") & data.gameId.isin(gid)].set_index("gameId")
-            def rates(group):
-                return group.loc[gid, ["xGoalsFor", "goalsFor", "iceTime"]].to_numpy(float)
-            attack = np.column_stack([rates(pp), rates(even)])
-            if side == "HOME":
-                home = attack
-            else:
-                away = attack
-        result.update(zip(gid, np.stack([home, away], axis=1), strict=True))
+        result.update(power_boxes(data, verified))
+    return result
+
+
+def power_boxes(data, verified):
+    result = {}
+    gid = list(verified)
+    # Opponent's 5-on-4 production is the defending team's 4-on-5 concession.
+    for side in ("HOME", "AWAY"):
+        at_home = data.home_or_away.eq(side)
+        pp = data[at_home & data.situation.eq("5on4") & data.gameId.isin(gid)].set_index("gameId")
+        even = data[at_home & data.situation.eq("5on5") & data.gameId.isin(gid)].set_index("gameId")
+        def rates(group):
+            return group.loc[gid, ["xGoalsFor", "goalsFor", "iceTime"]].to_numpy(float)
+        attack = np.column_stack([rates(pp), rates(even)])
+        if side == "HOME":
+            home = attack
+        else:
+            away = attack
+    result.update(zip(gid, np.stack([home, away], axis=1), strict=True))
     return result
 
 

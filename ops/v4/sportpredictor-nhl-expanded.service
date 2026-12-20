@@ -1,0 +1,10 @@
+[Unit]
+Description=Record private expanded NHL pregame comparisons
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/expanded-worker/current/ops/v4/expanded-trial.sh
+TimeoutStartSec=60s

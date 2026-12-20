@@ -1,0 +1,11 @@
+[Unit]
+Description=NHL expanded forecasts (prepare)
+
+[Timer]
+OnCalendar=*-*-* 10,11:12:00 UTC
+Unit=sportpredictor-expanded@prepare.service
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

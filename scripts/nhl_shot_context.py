@@ -82,7 +82,7 @@ def summarize(x, value):
     return pd.DataFrame(data).groupby([x.game_id, x.isHomeTeam]).sum().unstack(fill_value=0)
 
 
-def boxes(root, games, aggregate=summarize, extra=()):
+def boxes(root, games, aggregate=summarize, extra=(), *, extension=None):
     rows, labels, history, audit = [], [], [], {}
     for year, digest in FILES.items():
         group = games[games.year.eq(year)]
@@ -91,6 +91,10 @@ def boxes(root, games, aggregate=summarize, extra=()):
         if not raw.season.eq(year).all():
             raise ValueError("Wrong season")
         raw.game_id += year * 1000000
+        if year == 2026 and extension is not None:
+            if extension.game_id.isin(raw.game_id).any() or not extension.season.eq(year).all():
+                raise ValueError("Invalid additional shots")
+            raw = pd.concat([raw, extension[raw.columns]], ignore_index=True)
         x = audited(raw.drop(columns=list(extra)), group)
         for field in extra:
             x[field] = raw.loc[x.index, field]
