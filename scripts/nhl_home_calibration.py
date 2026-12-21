@@ -100,7 +100,8 @@ def audit(frame, bases, methods):
         delta = {}
         group = {}
         for k in bases:
-            options = [k+"_"+m for m in methods]
+            names = methods[k] if isinstance(methods, dict) else methods
+            options = [k+"_"+m for m in names]
             stats = scores(rows, [k, *options])
             hit = rows[k].ge(.5).eq(rows.home_win)
             if label == "screen":
