@@ -58,7 +58,7 @@ def minors(root, games, calls):
 
 def load(root):
     frame, games, sides = skaters(root)
-    prior, _, calls = pp.load(root)
+    prior, boxes, calls = pp.load(root)
     pd.testing.assert_frame_equal(frame[KEYS+TEAMS], prior[KEYS+TEAMS])
     events, rejected = minors(root, games, calls)
     rosters = pd.concat(sides, ignore_index=True)
@@ -72,7 +72,7 @@ def load(root):
         rosters = rosters.join(counts, on=key, validate="one_to_one")
         rosters[name] = rosters[name].fillna(0)
         print(name, int(rosters[name].sum()), "credited of", len(events), flush=True)
-    return frame, rosters, calls
+    return frame, rosters, calls, boxes
 
 
 def project(frame, records, calls):
@@ -144,7 +144,7 @@ def changes(years, prediction, actual, x, ready):
 
 
 def run(root, dest):
-    frame, rosters, calls = load(root)
+    frame, rosters, calls, _ = load(root)
     prediction, actual, projection, ready = project(frame, rosters, calls)
     short, long = projection.transpose(2, 0, 1, 3)
     inputs = {}

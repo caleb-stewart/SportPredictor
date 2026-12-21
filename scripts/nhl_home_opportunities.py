@@ -46,7 +46,7 @@ def load(root):
     return frame, boxes, calls
 
 
-def design(frame, boxes, calls, *, after_game=None):
+def estimates(frame, boxes, calls, *, after_game=None):
     if frame.index.has_duplicates or not frame.game_date.is_monotonic_increasing:
         raise ValueError("Unordered or duplicate fixtures")
     ids = frame[calibration.TEAMS].to_numpy()
@@ -97,6 +97,11 @@ def design(frame, boxes, calls, *, after_game=None):
                 total, obstruction, contact = np.sum(calls[gid], axis=0)
                 league += [total, obstruction, contact, total-obstruction-contact]
                 n += 1
+    return attempts, change, production, ready
+
+
+def design(frame, boxes, calls, *, after_game=None):
+    attempts, change, production, ready = estimates(frame, boxes, calls, after_game=after_game)
     projected = attempts[:, :, :1]*production
     advantage = change[:, :1]*(production[:, 0]-production[:, 1])
     return change, advantage, projected[:, 0]-projected[:, 1], ready
