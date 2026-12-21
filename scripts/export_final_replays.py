@@ -52,14 +52,19 @@ def archived_predictions(directory, games, name, hashes):
     return pd.concat(tables)
 
 
-def optional_history(daily, games):
+def optional_history(daily, games, *, asof=None):
     """Use cached, matched NHL updates only. Optional missing data leave ratings unchanged."""
     quality, records = {}, defaultdict(list)
     for path in sorted(daily.glob("quality-*.json")):
-        for key, value in json.loads(path.read_bytes())["quality"].items():
+        info = json.loads(path.read_bytes())
+        if asof is not None and dt.datetime.fromisoformat(info["retrieved"]) > asof:
+            continue
+        for key, value in info["quality"].items():
             quality[int(key)] = np.asarray(value, dtype=float)
     for path in (daily / "nhl").glob("*.json"):
         meta = json.loads(path.read_bytes())
+        if asof is not None and dt.datetime.fromisoformat(meta["retrieved"]) > asof:
+            continue
         raw = checked(gzip.decompress(path.with_suffix(".gz").read_bytes()), meta["sha256"])
         for row in json.loads(raw)["data"]:
             records[row["gameId"]].append(row)

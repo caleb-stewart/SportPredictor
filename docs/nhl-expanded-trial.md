@@ -49,3 +49,24 @@ research host's original, check the archived source schedule and fixture
 identities, then recalculate issued probabilities with the pinned weights
 and original timestamps. The check does not rerun model training or
 prove accuracy. Confirm coverage separately from the trial scorecard.
+
+## December 21 alignment correction
+
+Seven of nine games on December 20 used the original forecast as fallback.
+The separate Elo study used optional data from its own later model run.
+Its V4 prediction differed from the preview by up to 0.01368. All nine
+baseline forecasts remain scored and the original receipts are unchanged.
+Only two games supplied a full comparison. Keep the fallback count visible.
+
+Starting with the December 21 game date, both trials require the new
+nhl-aligned-elo receipt. Reconstruct the exact schedule by SHA-256 and
+include only optional observations retrieved by the preview's issue time.
+Verify every component, weight and history cutoff before computing Elo,
+then bind the new timestamped result to that same preview. Reject new
+inputs after the ordinary ten-minute cutoff. This worker cannot write
+website data. Keep the original Elo study independent. Install the same
+combination code on both trial workers and both backup verifiers.
+
+The source refresh timer gets a second opportunity at 19:32 UTC in case
+the 18:32 run is still inside a 24-hour cooldown. The one-attempt-per-day
+limit still applies even after a failed request.

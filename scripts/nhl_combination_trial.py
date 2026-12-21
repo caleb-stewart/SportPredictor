@@ -16,6 +16,8 @@ DIGEST = "8acd85564da5798ca5ce7fa1081764e91510a167360af0a40164c7637c22f098"
 ELO = "3cf08a7ab0960c8ff422cfcf1101f79d4771d3d0f16631a4731e048d225bddcb"
 BEGIN = stamp("2026-12-20T03:00:00Z")
 METHODS = ("baseline", "pooled", "full")
+ALIGNED_FROM = "2026-12-21"
+ALIGNED_FOLDER = "nhl-aligned-elo"
 
 
 def history(spec, rows, target):
@@ -40,8 +42,9 @@ def inputs(daily, game, base, now):
     key = game["game_id"]
     values = {k: base["probabilities"][k] for k in NAMES[:5]}
     hashes = {}
+    exact = game["game_date"] >= ALIGNED_FROM
     for label, folder, digest, field in [
-        ("elo", "elo-trial", ELO, None), ("single", "nhl-period-trial", REGULATION, "single"),
+        ("elo", ALIGNED_FOLDER if exact else "elo-trial", ELO, None), ("single", "nhl-period-trial", REGULATION, "single"),
         ("joint", "nhl-penalty-trial", PENALTY, "penalty")
     ]:
         name = f"pick-{key}.json" if field else f"nhl-{key}.json"
@@ -49,6 +52,11 @@ def inputs(daily, game, base, now):
         row = json.loads(raw)
         if not field:
             row["scheduled_time_utc"] = row["scheduled"]
+            if exact and (row["schedule"] != base["snapshot"] or row["base_issued"] != base["issued"]
+                          or row["features_through"] != base["features_through"]
+                          or stamp(row["issued"]) < stamp(base["issued"])
+                          or row["base_spec"] != base["spec"] or row["reference"] != base["probabilities"]):
+                raise ValueError("Mismatched original forecast")
             if (row["spec"] != digest or row["league"] != "nhl" or row["model_sha256"] != base["model"]
                     or abs(row["probabilities"]["v4"]-values["v4"]) > 1e-10):
                 raise ValueError("Mismatched Elo reference")

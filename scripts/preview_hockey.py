@@ -84,7 +84,7 @@ def compare_nhl(inputs, games, history, fixtures, spec):
     return forecast, dict(zip(MEMBERS, weights.tolist(), strict=True))
 
 
-def estimates(root, daily, rows, league, day, fixtures, spec):
+def preview_inputs(root, daily, rows, league, day, fixtures, *, asof=None):
     model = root / "models" / EXPERIMENT / league / "private.joblib"
     checked(model.read_bytes(), TRUSTED[league])
     bundle = joblib.load(model)
@@ -94,7 +94,7 @@ def estimates(root, daily, rows, league, day, fixtures, spec):
     if not history.empty:
         games = pd.concat([games, history], ignore_index=True)
         if league == "nhl":
-            quality, goalies = optional_history(daily, history)
+            quality, goalies = optional_history(daily, history, asof=asof)
     if games.game_date.max().date() >= day or bundle["through"] != str(FREEZE):
         raise ValueError("Training or feature overlap")
     frame = features(games, league, {**bundle["quality"], **quality}, {**bundle["goalies"], **goalies}, fixtures)
@@ -102,6 +102,11 @@ def estimates(root, daily, rows, league, day, fixtures, spec):
     frame = frame.loc[ids + fixtures.game_id.tolist()].copy()
     name = bundle["challenger"]
     frame["v4"] = bundle["models"][name].predict_proba(frame[bundle["columns"][name]])[:, 1]
+    return frame, games, history
+
+
+def estimates(root, daily, rows, league, day, fixtures, spec):
+    frame, games, history = preview_inputs(root, daily, rows, league, day, fixtures)
     outputs, weights = frame.loc[fixtures.game_id, ["v4"]], {}
     if league == "nhl":
         try:

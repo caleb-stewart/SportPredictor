@@ -2,7 +2,7 @@
 Description=NHL expanded forecasts (feeds)
 
 [Timer]
-OnCalendar=*-*-* 18:32:00 UTC
+OnCalendar=*-*-* 18,19:32:00 UTC
 Unit=sportpredictor-expanded@feeds.service
 Persistent=true
 AccuracySec=10s

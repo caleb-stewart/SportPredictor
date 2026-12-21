@@ -1,0 +1,10 @@
+[Unit]
+Description=Pair Elo estimates with the original website forecast
+After=docker.service
+
+[Service]
+Type=oneshot
+User=caleb
+UMask=0077
+ExecStart=/home/caleb/.local/share/sportpredictor/aligned-elo-worker/current/ops/v4/aligned-elo.sh
+TimeoutStartSec=10min
