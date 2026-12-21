@@ -1,0 +1,11 @@
+[Unit]
+Description=NHL opportunity forecasts (prepare)
+
+[Timer]
+OnCalendar=*-*-* 10,11:40:00 UTC
+Unit=sportpredictor-opportunity-prepare.service
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=Maintain NHL opportunity pregame inputs
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.local/share/sportpredictor/opportunity-worker/current/ops/v4/opportunity-inputs.sh
+TimeoutStartSec=20min

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import sys
+from typing import Callable, NamedTuple
 
 from scripts import nhl_combination_trial as nine
 from scripts.nhl_consensus import END, IDENTITY, aligned, save, stamp, start
@@ -42,13 +43,29 @@ def predict(nine_pick, extra, mix):
     return p, update(p, .5*(extra["quality"]+extra["overall"])), route
 
 
-def supplement(packet, game, now):
+class Rule(NamedTuple):
+    name: str
+    weights: str
+    methods: tuple[str, ...]
+    folder: str
+    sources: tuple[str, ...]
+    predict: Callable
+    first_date: str
+    research: str
+    weight_path: str
+
+
+EXPANDED = Rule(TRIAL, WEIGHTS, METHODS, "nhl-expanded-trial", ("teams", "shots", "events"),
+                predict, "2026-12-20", "expanded", "disagreement-01/metrics.json")
+
+
+def supplement(packet, game, now, rule=EXPANDED):
     day = game["game_date"]
     item = packet["games"][str(game["game_id"])]
     if (packet["day"] != day or packet["through"] >= day or stamp(packet["issued"]) > now
             or not aligned(dict(item, issued=packet["issued"]), game)):
         raise ValueError("Late or mismatched supplement")
-    for name in ("teams", "shots", "events"):
+    for name in rule.sources:
         through = packet["coverage"][name]["through"]
         if (through > packet["through"] or
                 (dt.date.fromisoformat(day)-dt.date.fromisoformat(through)).days > 3):
@@ -56,9 +73,9 @@ def supplement(packet, game, now):
     return item["values"]
 
 
-def create(daily, folder, game, spec, mix, now):
+def create(daily, folder, game, spec, mix, now, rule=EXPANDED):
     remaining = (start(game)-now).total_seconds()
-    if (not 600 <= remaining <= 4200 or start(game) < BEGIN or game["provider_final"]
+    if (game["game_date"] < rule.first_date or not 600 <= remaining <= 4200 or start(game) < BEGIN or game["provider_final"]
             or game["provider_pending_final"] or game["status"] not in ("Scheduled", "Pre-game")
             or any(game[k+"_goal_count"] is not None for k in ("home", "away"))):
         return None
@@ -84,20 +101,20 @@ def create(daily, folder, game, spec, mix, now):
         p = half = full = pick["full"]
         route = "fallback_nine"
         packet = (folder/f"inputs-{game['game_date']}.json").read_bytes()
-        extra = supplement(json.loads(packet), game, now)
-        p, half, route = predict(pick, extra, mix)
+        extra = supplement(json.loads(packet), game, now, rule)
+        p, half, route = rule.predict(pick, extra, mix)
         evidence["inputs"] = digest(packet)
     except (FileNotFoundError, KeyError, TypeError, ValueError, OverflowError) as exc:
         if remaining > 1080:
             return None
         evidence["reason"] = type(exc).__name__
-    return {**{k:game[k] for k in (*IDENTITY, "scheduled_time_utc")}, "trial":TRIAL, "weights":WEIGHTS,
-            "baseline":base_p, "nine":full, "reference":p, "half":half, "route":route,
+    return {**{k:game[k] for k in (*IDENTITY, "scheduled_time_utc")}, "trial":rule.name, "weights":rule.weights,
+            "baseline":base_p, "nine":full, rule.methods[2]:p, rule.methods[3]:half, "route":route,
             "issued":now.isoformat(), "base_issued":base["issued"], "evidence":evidence}
 
 
-def grade(folder, cohort):
-    hits, changed, brier = (dict.fromkeys(METHODS, 0) for _ in range(3))
+def grade(folder, cohort, rule=EXPANDED):
+    hits, changed, brier = (dict.fromkeys(rule.methods, 0) for _ in range(3))
     missing, fallback, pending = [], [], []
     count = 0
     for game in cohort:
@@ -109,13 +126,13 @@ def grade(folder, cohort):
         count += 1
         path = folder/f"pick-{gid}.json"
         pick = json.loads(path.read_bytes()) if path.exists() else None
-        if not pick or pick["trial"] != TRIAL or pick["weights"] != WEIGHTS or not aligned(pick, game):
+        if not pick or pick["trial"] != rule.name or pick["weights"] != rule.weights or not aligned(pick, game):
             missing.append(gid)
             continue
         if pick["route"].startswith("fallback"):
             fallback.append(gid)
         won = game["home_goal_count"] > game["away_goal_count"]
-        for key in METHODS:
+        for key in rule.methods:
             p = pick[key]
             if not 0 < p < 1:
                 raise ValueError("Invalid probability")
@@ -128,22 +145,22 @@ def grade(folder, cohort):
                 brier={k:v/paired for k,v in brier.items()} if paired else {})
 
 
-def run(daily, raw, source, weights, probe):
-    if digest(source) != nine.DIGEST or digest(weights) != WEIGHTS:
+def run(daily, raw, source, weights, probe, rule=EXPANDED):
+    if digest(source) != nine.DIGEST or digest(weights) != rule.weights:
         raise ValueError("Spec changed")
     spec, mix = json.loads(source), json.loads(weights)
     rows = json.loads(raw)
     if (not rows or any(r["league_id"] != 4 or not spec["through"] < r["game_date"] < END for r in rows)
             or len({r["game_id"] for r in rows}) != len(rows)):
         raise ValueError("Invalid schedule")
-    folder = daily/"nhl-expanded-trial"
-    cohort = [g for g in rows if g["scheduled_time_utc"] and start(g) >= BEGIN]
+    folder = daily/rule.folder
+    cohort = [g for g in rows if g["game_date"] >= rule.first_date and g["scheduled_time_utc"] and start(g) >= BEGIN]
     if probe:
         now = dt.datetime.now(dt.UTC)
         targets = [g for g in cohort if now < start(g) < now+dt.timedelta(hours=24)]
         for g in targets:
             packet = json.loads((folder/f"inputs-{g['game_date']}.json").read_bytes())
-            supplement(packet, g, now)
+            supplement(packet, g, now, rule)
         print("Checked pregame inputs", len(targets))
         return
     folder.mkdir(exist_ok=True)
@@ -151,7 +168,7 @@ def run(daily, raw, source, weights, probe):
         path = folder/f"pick-{game['game_id']}.json"
         if path.exists():
             continue
-        pick = create(daily, folder, game, spec, mix, dt.datetime.now(dt.UTC))
+        pick = create(daily, folder, game, spec, mix, dt.datetime.now(dt.UTC), rule)
         if pick:
             snapshot = folder/(digest(raw)+".json")
             if not snapshot.exists():
@@ -159,7 +176,7 @@ def run(daily, raw, source, weights, probe):
             issued = dt.datetime.now(dt.UTC)
             if (start(game)-issued).total_seconds() >= 600:
                 save(path, dict(pick, schedule=digest(raw), issued=issued.isoformat()))
-    result = grade(folder, cohort)
+    result = grade(folder, cohort, rule)
     result.update(asof=dt.datetime.now(dt.UTC).isoformat(), scheduled=len(cohort),
                   receipts=len(list(folder.glob("pick-*.json"))))
     save(folder/"latest.json", result, True)

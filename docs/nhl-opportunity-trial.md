@@ -25,3 +25,23 @@ nine-member receipt and fresh inputs, publish a private receipt 10–70
 minutes before puck drop. In the last 18 minutes allow fallback to the
 nine or the verified V4.1 forecast if necessary. Never fill after the
 deadline. Preserve every receipt even if a start time later changes.
+
+## Operations
+
+On the research host the opportunity preparation timer runs at 10:40 and
+11:40 UTC after expanded preparation. It reads the existing verified team
+archive and schedule and pulls aggregate penalty information via a
+read-only Home Lab query. It rechecks both probabilities on all 584 games
+before saving new inputs. The interaction with the favorite is linear in
+log odds, so the packet stores a constant and slope alongside the three
+extra inputs. Verify hashes of the archive and daily copy on the Home Lab.
+
+Deploy a clean git archive of scripts, services, core, schemas, db and
+ops/v4 on both hosts under opportunity-worker. Add the private
+live-combination-01/combination.json and reduced-01/report.json to the
+Home Lab worker. The independent sportpredictor-nhl-opportunity timer
+checks every two minutes. Its results live in daily/20261214/nhl-opportunity-trial.
+The research host backup drop-in verify-opportunity.conf checks packet
+and source hashes and recomputes issued predictions. Disable both
+opportunity timers and remove only this drop-in to retire the trial.
+Preserve the private evidence and the existing trials.

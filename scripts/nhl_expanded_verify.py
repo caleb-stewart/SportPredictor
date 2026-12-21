@@ -31,39 +31,40 @@ def check_packet(raw, original, slate):
     return len(rows)
 
 
-def check_pick(root, spec, mix, pick, raw):
+def check_pick(root, spec, mix, pick, raw, rule=trial.EXPANDED):
     if digest(raw) != pick["schedule"]:
         raise ValueError("Pregame schedule changed")
     rows = json.loads(raw)
     matches = [g for g in rows if g["game_id"] == pick["game_id"]]
     if len(matches) != 1 or matches[0]["league_id"] != 4 or not aligned(pick, matches[0]):
         raise ValueError("Fixture mismatch")
-    expected = trial.create(root/DAILY, root/FOLDER, matches[0], spec, mix, stamp(pick["issued"]))
+    expected = trial.create(root/DAILY, root/DAILY/rule.folder, matches[0], spec, mix, stamp(pick["issued"]), rule)
     if not expected:
         raise ValueError("Could not reproduce eligible pregame forecast")
     # Missing upstream records can now exist with a later issuance time.
     if pick["route"].startswith("fallback_") and expected["route"] == pick["route"]:
         expected["evidence"]["reason"] = pick["evidence"]["reason"]
-    for key in trial.METHODS:
+    for key in rule.methods:
         if not math.isclose(expected[key], pick[key], abs_tol=1e-12, rel_tol=0):
             raise ValueError("Prediction changed")
     if (set(pick) != set(expected) | {"schedule"}
-            or any(pick[k] != v for k, v in expected.items() if k not in trial.METHODS)):
+            or any(pick[k] != v for k, v in expected.items() if k not in rule.methods)):
         raise ValueError("Forecast provenance changed")
 
 
-def verify(root, manifest):
+def verify(root, manifest, rule=trial.EXPANDED):
+    folder = DAILY/rule.folder
     research = root/"research"
     source = (research/"live-combination-01/combination.json").read_bytes()
-    weights = (research/"disagreement-01/metrics.json").read_bytes()
-    if digest(source) != trial.nine.DIGEST or digest(weights) != trial.WEIGHTS:
+    weights = (research/rule.weight_path).read_bytes()
+    if digest(source) != trial.nine.DIGEST or digest(weights) != rule.weights:
         raise ValueError("Wrong forecast versions")
     spec, mix = json.loads(source), json.loads(weights)
     entries = {}
     for line in manifest.splitlines():
         match, name = line.split("  ", 1)
         path = Path(name)
-        if path.parent == FOLDER:
+        if path.parent == folder:
             if path in entries:
                 raise ValueError("Repeated backup entry")
             entries[path] = match
@@ -82,8 +83,16 @@ def verify(root, manifest):
             raw = load(path)
             if json.loads(raw)["day"] != m[1]:
                 raise ValueError("Wrong day")
-            original = (research/"expanded/packets"/path.name).read_bytes()
+            original = (research/rule.research/"packets"/path.name).read_bytes()
             slate = (research/"expanded/slates"/(m[1]+".json")).read_bytes()
+            if rule.research == "opportunity":
+                packet = json.loads(raw)
+                parent = (research/"expanded/packets"/path.name).read_bytes()
+                if not re.fullmatch("[0-9a-f]{64}", packet["counts"]):
+                    raise ValueError("Invalid counts digest")
+                counts = (research/rule.research/"counts"/(packet["counts"]+".json")).read_bytes()
+                if digest(parent) != packet["expanded"] or digest(counts) != packet["counts"]:
+                    raise ValueError("Opportunity input provenance changed")
             count += check_packet(raw, original, slate)
         elif path.name.startswith("pick-"):
             pick = json.loads(load(path))
@@ -91,11 +100,11 @@ def verify(root, manifest):
                     or not re.fullmatch("[0-9a-f]{64}", pick["schedule"])):
                 raise ValueError("Invalid forecast identity")
             if "inputs" in pick["evidence"]:
-                packet = load(FOLDER/f"inputs-{pick['game_date']}.json")
+                packet = load(folder/f"inputs-{pick['game_date']}.json")
                 if digest(packet) != pick["evidence"]["inputs"]:
                     raise ValueError("Wrong input packet")
-            raw = json.loads(load(FOLDER/(pick["schedule"]+".json")))["rows"].encode()
-            check_pick(root, spec, mix, pick, raw)
+            raw = json.loads(load(folder/(pick["schedule"]+".json")))["rows"].encode()
+            check_pick(root, spec, mix, pick, raw, rule)
             routes[pick["route"]] = routes.get(pick["route"], 0)+1
     if not count:
         raise ValueError("Missing expanded trial inputs")

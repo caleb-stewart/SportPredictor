@@ -1,0 +1,10 @@
+[Unit]
+Description=Record the NHL opportunity trial every two minutes
+
+[Timer]
+OnCalendar=*-*-* *:01/2:44 UTC
+Persistent=true
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
