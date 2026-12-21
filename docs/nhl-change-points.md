@@ -30,3 +30,26 @@ Report 2022–24 and 2025–26 season starts including the current partial
 season through December 18, 2026, using simultaneous paired weekly
 intervals. Count fixes and losses for games with unanimous original
 votes. These are retrospective comparisons.
+
+## Results
+
+Neither starting forecast selected a correction. The joint correction
+to V4.1 gained five winners recently but lost ten in the screen and three
+in the check. The simultaneous recent 95% interval for the gain spans
+−0.49 to +1.02 percentage points.
+
+| Correct winners | V4.1 screen | Check | Recent | Expanded screen | Check | Recent |
+|---|---:|---:|---:|---:|---:|---:|
+| Starting forecast | 2,726 | 2,396 | 1,077 | 2,722 | 2,388 | 1,099 |
+| Wins | 2,730 | 2,397 | 1,076 | 2,731 | 2,381 | 1,092 |
+| Goals | 2,724 | 2,392 | 1,077 | 2,723 | 2,385 | 1,094 |
+| Chances | 2,722 | 2,398 | 1,075 | 2,719 | 2,383 | 1,095 |
+| Joint | 2,716 | 2,393 | 1,082 | 2,723 | 2,386 | 1,091 |
+| With uncertainty | 2,722 | 2,392 | 1,076 | 2,720 | 2,380 | 1,076 |
+| No resets | 2,709 | 2,396 | 1,074 | 2,706 | 2,379 | 1,091 |
+
+The joint correction to the expanded method gained eight and lost two
+unanimous games. It lost eight winners overall, with a 95% interval of
+−1.29 to +0.44 percentage points. Restricting it to unanimous decisions
+after seeing the breakdown is exploratory. Run scripts.nhl_change_points
+with the private V4 root and a fresh directory.
