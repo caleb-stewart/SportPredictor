@@ -26,3 +26,31 @@ Test independently on V4.1, twelve, fourteen and half. Keep existing
 probabilities until both teams have five verified games. Fit only on
 earlier seasons. Use the home calibration screen, periods and paired
 weekly intervals across all 16 alternatives. All comparisons exploratory.
+
+## December 21 results
+
+There were 14,095 matched penalty summaries, 14,064 matched team boxes
+and 13,998 games with enough history among 14,096 fixtures. All games
+remain in the replay. Missing observations do not update that rating.
+
+| Start | Recent original | Volume | Advantage | Favorite | Combined | Current combined |
+|---|---:|---:|---:|---:|---:|---:|
+| V4.1 | 1,089 | 1,091 | 1,088 | 1,089 | 1,086 | 356 |
+| Twelve | 1,107 | 1,110 | 1,100 | 1,107 | 1,114 | 367 |
+| Fourteen | 1,106 | 1,106 | 1,101 | 1,106 | 1,112 | 366 |
+| Half adjustment | 1,111 | 1,105 | 1,101 | 1,111 | 1,107 | 358 |
+
+The screen retained all original forecasts except V4.1, where it chose
+advantage. That lost one winner in each subsequent comparison.
+
+The twelve-input combined alternative reached 367/584 (62.84%) this
+season through December 20. Relative to twelve it fixed 14 close calls
+and missed seven more. The simultaneous 95% interval for overall change
+was −0.84 to +3.23 percentage points. Its 2025–26 count did not change.
+It reached 1,114/1,896 (58.76%) over both starts, with log loss 0.671979
+versus 0.672180. The same change lost 26 winners on the screen and 12
+on the check and worsened log loss on both. Treat the current-season
+result as exploratory. Keep the published method and trial unchanged.
+
+Reproduce with scripts.nhl_home_opportunities on the private V4 root and
+a fresh output directory. The first run caches a checked penalty summary.
