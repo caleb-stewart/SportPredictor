@@ -20,7 +20,7 @@ STATS = ["shots_on_goal", "assists", "seconds", "points"]
 NON_VOLUME = [0, 1, 2, 5, 6, 7, 8, 9]
 
 
-def load(root):
+def skaters(root):
     frame, games, _ = schedule(root)
     folder = root/"research/depth-input"
     assets = {r["name"]:r for r in read(folder/"release.json", RELEASE)["assets"]}
@@ -46,7 +46,7 @@ def load(root):
     if (x[STATS+["goals"]].lt(0).any().any()
             or x.seconds.gt(3900).any()):
         raise ValueError("Impossible skater totals")
-    tables = []
+    sides = []
     for side in ("home", "away"):
         y = x[x.home_away.eq(side)].copy()
         if (not y.team_id.eq(y.game_id.map(frame[side+"_team_id"])).all()
@@ -58,13 +58,21 @@ def load(root):
         valid = (grouped.goals.sum().eq(target) & y.goals.le(y.shots_on_goal).groupby(y.game_id).all() & grouped.seconds.sum().between(14500, 20100)
                  & grouped.size().between(15, 18) & grouped.shots_on_goal.sum().gt(0))
         y = y[y.game_id.isin(valid.index[valid])].sort_values(["game_id", "seconds", "player_id"])
+        sides.append(y)
+        print(side, "rejected", int((~valid).sum()), flush=True)
+    return frame, games, sides
+
+
+def load(root):
+    frame, _, sides = skaters(root)
+    tables = []
+    for y in sides:
         # Partition by roster size to avoid creating artificial skaters with zero minutes.
         blocks = []
         for n, block in y.groupby(y.groupby("game_id").game_id.transform("size")):
             values = block[STATS].to_numpy(float).reshape(-1, n, len(STATS))
             blocks.append(pd.DataFrame(measures(values), index=block.game_id.unique()))
         tables.append(pd.concat(blocks, verify_integrity=True).reindex(frame.index).to_numpy())
-        print(side, "rejected", int((~valid).sum()), flush=True)
     return frame, np.stack(tables, axis=1)
 
 
