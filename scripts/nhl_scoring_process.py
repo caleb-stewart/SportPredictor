@@ -24,7 +24,7 @@ BUCKET = np.clip(np.arange(-CENTRE, CENTRE+1), -2, 2) + 2
 PHASE = np.sign(np.arange(5)-2) + 1
 
 
-def load(root, alternate=False):
+def schedule(root):
     folder = root/"research"
     frame = pd.read_csv(checked(folder/"home-pp-01/predictions.csv.gz", EXPECTED),
                         index_col="game_id", parse_dates=["game_date"])
@@ -41,6 +41,13 @@ def load(root, alternate=False):
     pd.testing.assert_series_equal(games.game_date, frame.game_date)
     if not (games.home_score > games.away_score).eq(frame.home_win).all():
         raise ValueError("Changed final score")
+    return frame, games, recent.game_id
+
+
+def load(root, alternate=False):
+    frame, games, extra = schedule(root)
+    prior = games.drop(index=extra)
+    folder = root/"research"
     archived = pd.read_parquet(checked(folder/"pregame-prices/playbyplay.parquet", nhl_possession.DIGEST),
                                columns=CLOCK+["event_id"],
                                filters=[("event_type", "in", ["goal", "shot-on-goal"]), ("period", "<=", 3)])
@@ -68,7 +75,7 @@ def load(root, alternate=False):
     print("Overlap event differences", diff.groupby(level="event_type").sum().to_dict())
     if alternate:
         archived = archived[~archived.game_id.isin(overlap)]
-    events = pd.concat([archived, latest if alternate else latest[latest.game_id.isin(recent.game_id)]],
+    events = pd.concat([archived, latest if alternate else latest[latest.game_id.isin(extra)]],
                        ignore_index=True)
     exposure, totals, valid = summarize(games, events)
     print("Overlap games", len(overlap), "accepted", valid.sum(), "rejected", games.index[~valid].tolist()[:10])
