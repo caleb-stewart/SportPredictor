@@ -113,7 +113,7 @@ def verify_cache(cache):
         raise ValueError("Aligned replay inputs changed")
 
 
-def reconstruct_table(root, cache):
+def reconstruct_table(root, cache, *, include_inputs=False):
     verify_cache(cache)
     rows, items = cohort(root)
     daily = root/DAILY
@@ -150,6 +150,9 @@ def reconstruct_table(root, cache):
             result = dict(game_id=gid, game_date=pd.Timestamp(day), year=2026,
                           home_win=int(game["home_goal_count"] > game["away_goal_count"]),
                           likelihood=p, replay=game["replay"], nine=full, reference=ref, half=half)
+            if include_inputs:
+                result.update(values)
+                result.update(extra.loc[gid].to_dict())
             comparisons += compare_saved(daily, gid, result)
             results.append(result)
     return pd.DataFrame(results).set_index("game_id", verify_integrity=True), comparisons
