@@ -46,7 +46,7 @@ def load(root):
     return frame, boxes, calls
 
 
-def design(frame, boxes, calls):
+def design(frame, boxes, calls, *, after_game=None):
     if frame.index.has_duplicates or not frame.game_date.is_monotonic_increasing:
         raise ValueError("Unordered or duplicate fixtures")
     ids = frame[calibration.TEAMS].to_numpy()
@@ -88,7 +88,12 @@ def design(frame, boxes, calls):
                     totals[team] += data[[j,1-j]]
                     seen[team] += 1
             if gid in calls:
-                penalty.advance(state, *ids[i], calls[gid])
+                if after_game is None:
+                    penalty.advance(state, *ids[i], calls[gid])
+                else:
+                    # Attempts describe power plays gained. Calls are charged
+                    # to the opponent, so reverse sides for the error audit.
+                    after_game(state, gid, ids[i], calls[gid], attempts[i,::-1].copy())
                 total, obstruction, contact = np.sum(calls[gid], axis=0)
                 league += [total, obstruction, contact, total-obstruction-contact]
                 n += 1
