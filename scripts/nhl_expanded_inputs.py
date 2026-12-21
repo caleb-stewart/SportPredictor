@@ -14,6 +14,7 @@ from scipy.special import logit
 from scripts import nhl_evidence_audit as evidence, nhl_forward_extension as prior
 from scripts import nhl_home_special_teams as power, nhl_latent_strength as latent
 from scripts import nhl_possession as events, nhl_shot_context as shots
+from scripts import nhl_discipline_feed as discipline
 from scripts import nhl_starter_projection as goalie, rating_lab
 from scripts.nhl_consensus import IDENTITY, save
 from scripts.nhl_ice_time import evaluate
@@ -138,6 +139,17 @@ def shot_data(root, frame, extra):
 
 def shifts(root, frame, power_boxes, extra, *, queries=None):
     style, history, players, chances = shot_data(root, frame, extra)
+    supplied = []
+    if "discipline" in extra:
+        try:
+            completed = frame[frame.year.eq(2026) & frame.home_win.notna()]
+            table = pd.read_parquet(extra["discipline"])
+            augmented = discipline.supplement(history, table, completed)
+            supplied = augmented.index.difference(history.index).tolist()
+            if supplied:
+                history = augmented
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print("Keeping original event history",type(error).__name__,flush=True)
     dates = None
     if queries is not None:
         dates = queries["fixture_date"].to_dict()
@@ -158,6 +170,8 @@ def shifts(root, frame, power_boxes, extra, *, queries=None):
     for name, ids in [("teams", list(power_boxes)), ("shots", style.index), ("events", history.index)]:
         seen = frame.loc[frame.index.intersection(ids), "game_date"]
         coverage[name] = dict(through=str(seen.max().date()), missing=more.index.difference(ids).tolist())
+    if "discipline" in extra:
+        coverage["events"]["supplemented"] = supplied
     return out[OFFSETS], coverage
 
 
@@ -192,6 +206,18 @@ def run(root, day, raw, dest):
             info = json.loads(files[-1].read_bytes())
             hashes[key] = info["digest"]
             extra[key] = prior.checked(files[-1].parent/info["file"], info["digest"])
+    additional = sorted((folder/"discipline").glob("????-??-??.json"))
+    if additional:
+        try:
+            info = json.loads(additional[-1].read_bytes())
+            path = folder/"discipline"/(info["digest"]+".parquet")
+            if (path.name != info["file"] or path.parent != folder/"discipline"
+                    or info["source"] != discipline.URL or info["through"] >= day):
+                raise ValueError("Invalid discipline source")
+            extra["discipline"] = prior.checked(path,info["digest"])
+            hashes["discipline"] = info["digest"]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print("Discipline file skipped",type(error).__name__,flush=True)
     values, coverage, through = prepare(root, rows, day, extra)
     issued = dt.datetime.now(dt.UTC).isoformat()
     packet = dict(issued=issued, day=day, through=through, schedule=hashlib.sha256(raw).hexdigest(),

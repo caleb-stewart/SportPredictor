@@ -7,7 +7,7 @@ root="$HOME/.local/share/sportpredictor/v4"
 dir="$root/research/expanded"
 day=$(date -u +%F)
 [[ "$day" < 2027-07-01 ]] || exit 0
-mkdir -p "$dir"/{slates,packets,shots,events}
+mkdir -p "$dir"/{slates,packets,shots,events,discipline}
 exec 9>"$dir/.lock"
 flock -n 9 || exit 0
 cd "$release"
@@ -31,6 +31,7 @@ elif [[ "$1" == prepare ]]; then
             exit 0
         fi
         mv "$slate.part" "$slate"
+        "$py" -B -m scripts.nhl_discipline_feed || echo "Optional discipline refresh unavailable" >&2
         "$py" -B -m scripts.nhl_expanded_inputs "$day" "$packet" <"$slate"
     fi
     target="$remote/daily/20261214/nhl-expanded-trial"
@@ -41,8 +42,8 @@ else
 fi
 cd "$dir"
 manifest="archive-$day-$1-$(date -u +%H%M%S).sha256"
-find slates packets shots events -type f \( -name '*.parquet' -o -name '????-??-??.json' -o -name 'inputs-*.json' \) -print0 |
+find slates packets shots events discipline -type f \( -name '*.parquet' -o -name '????-??-??.json' -o -name 'inputs-*.json' \) -print0 |
     sort -z | xargs -0 -r sha256sum > "$manifest.part"
 mv "$manifest.part" "$manifest"
-rsync -a --ignore-existing --exclude='state.json' --exclude='*.part' slates packets shots events "$manifest" "docker-ubuntu:$remote/research/expanded/"
+rsync -a --ignore-existing --exclude='state.json' --exclude='*.part' slates packets shots events discipline "$manifest" "docker-ubuntu:$remote/research/expanded/"
 ssh -o BatchMode=yes docker-ubuntu "cd $remote/research/expanded && sha256sum -c --quiet $manifest"

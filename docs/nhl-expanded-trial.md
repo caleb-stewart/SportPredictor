@@ -70,3 +70,29 @@ combination code on both trial workers and both backup verifiers.
 The source refresh timer gets a second opportunity at 19:32 UTC in case
 the 18:32 run is still inside a 24-hour cooldown. The one-attempt-per-day
 limit still applies even after a failed request.
+
+## December 21 event continuity
+
+The expanded and opportunity trials use four discipline counts per
+side. When verified completed games are missing from the primary
+play-by-play download, use the
+[SportsDataverse lite archive](https://github.com/sportsdataverse/sportsdataverse-data/releases/tag/nhl_pbp_lite)
+during the next research preparation. Check metadata at most once
+per UTC day. Skip unchanged downloads, check file size and SHA-256
+and honor rate limits. Keep the compact counts and source hashes on
+both hosts. Only include completed regular-season games from before
+the forecast date, after matching IDs, teams, scores and dates.
+The conversion uses a signed x coordinate of at least 25 for the
+offensive zone, and adds the shootout winner's goal after tallying
+successful fifth-period attempts. Use the same regulation minor
+definition as the primary source.
+
+The December 21 comparison matched all 4,600 discipline inputs on 575
+overlapping games, including shootouts. The supplement added nine
+games on December 20. Never replace primary observations. Any conflict
+on overlapping counts disables the supplement. A separate preparation
+probe reproduced the 14,078 historical offset rows and the 566 existing
+rating rows. No existing forecast or dated input packet was rewritten.
+The extra counts do not advance the separate detailed shot cutoff.
+Status codes and retry times are now recorded for future feed failures.
+Rollback by restoring the prior expanded-worker release on the research host.

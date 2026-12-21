@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import time
 from urllib.request import urlopen
+from urllib.error import HTTPError
 from zipfile import ZipFile
 
 import pandas as pd
@@ -85,8 +86,9 @@ def refresh(folder, key, day, ids, blocked_until):
     except (OSError, KeyError, ValueError, TypeError) as error:
         now = time.time()
         until = now + max(3600, delay(error, now))
-        save(cooldown, dict(attempt=str(day), until=until, error=type(error).__name__), True)
-        print(key, type(error).__name__, "holding previous inputs")
+        status = error.code if isinstance(error,HTTPError) else None
+        save(cooldown, dict(attempt=str(day), until=until, error=type(error).__name__,status=status), True)
+        print(key, type(error).__name__, status, "holding previous inputs until",dt.datetime.fromtimestamp(until,dt.UTC))
 
 
 def run(root):
