@@ -25,3 +25,23 @@ Never issue after the deadline. Grade every verified final and count
 missing receipts as errors. Report coverage, accuracy, changes and
 Brier. Only consider a promotion after full-season review including
 intervals, coverage and historical context. This remains private.
+
+## Operations
+
+This worker uses local reads only. No new requests to hockey providers.
+Run the sportpredictor-nhl-late-starters timer on the Home Lab. Every
+30 seconds check for a local opportunity packet in the pregame window.
+Only query the schedule in that window when a pick is outstanding.
+Use the earlier calibrated log-odds coefficient of 0.23831850228015383
+times the goalie change. The secondary adjustment adds 0.30 times
+attack and 0.03 times suppression. Confirm the stored player probabilities
+against that player's own starting V4 model. The goalie change itself
+uses the previous player trial's time-stamped evidence.
+
+Archive immutable input digests, evaluation and issuance times, schedule
+snapshot and probabilities under daily/20261214/nhl-starter-close.
+On the research host install verify-starters.conf after the opportunity
+review drop-in. Recompute all forecasts and check evidence in each
+backup manifest. Store the report under research/late-starters.
+To retire, stop the new timer and remove the starter verification drop-in.
+Leave every receipt intact.

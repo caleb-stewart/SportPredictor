@@ -1,0 +1,9 @@
+[Unit]
+Description=Check local NHL starter windows twice a minute
+
+[Timer]
+OnCalendar=*-*-* *:*:16,46 UTC
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target
