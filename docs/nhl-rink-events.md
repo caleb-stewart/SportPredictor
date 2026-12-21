@@ -33,3 +33,24 @@ twelve, opportunity and half. Select on 2018–21 using the existing
 screen. Require gains in wins and both probability scores in 2022–24
 and the 1,896 most recent games. Use weekly intervals across all 24
 comparisons. Leave the new trial fixed.
+
+## Results
+
+The event prior is expressed as counts per 50 minutes, equivalent to
+the initial mean over 100 exposures. Updates use constant steps. The
+14,087 game archive entries agreed on both team codes, dates and final
+scores. All 14,074 matched five-on-five boxes had a venue. 13,998 games
+were ready for correction. Keep every original prediction elsewhere.
+
+| Starting forecast | Selected features | Screen gain | Check gain | Recent gain | Current correct |
+|---|---|---:|---:|---:|---:|
+| V4.1 | All corrected | +18 | −12 | +1 | 356 |
+| Twelve | All corrected | +3 | −17 | +1 | 356 |
+| Opportunity | Shots | +21 | −12 | −7 | 367 |
+| Half adjustment | Possession | +28 | −1 | −10 | 354 |
+
+None of the four selections improved winner accuracy on the intervening
+check. The opportunity adjustment's simultaneous 95% interval was −2.04
+to +1.30 percentage points recently. Keep the live trial unchanged.
+Run scripts.nhl_rink_events with the private V4 root and a new output
+directory. The release and twelve game files live in research/game-info.
