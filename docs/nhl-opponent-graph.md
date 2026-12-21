@@ -38,3 +38,26 @@ both 2022–24 and 2025 onwards. Include simultaneous paired weekly
 intervals for the 20 comparisons and the current-season counts. Use
 the same archived sources through December 20. Leave the independent
 pregame trial unchanged.
+
+## Results
+
+There were 13,998 games with both teams ready. Winner surprises cover
+14,096 games. Capped margins have 12,866 standardized observations and
+each chance channel has 12,852. The first season initializes the margin
+calibration. All games within each evaluation period remain in scoring.
+
+| Starting model | Recent original | Network | Matchup | Shared | Paths | Joint |
+|---|---:|---:|---:|---:|---:|---:|
+| V4.1 | 1,089 | 1,104 | 1,087 | 1,093 | 1,094 | 1,080 |
+| Twelve | 1,107 | 1,100 | 1,101 | 1,095 | 1,104 | 1,086 |
+| Opportunity | 1,114 | 1,113 | 1,096 | 1,102 | 1,112 | 1,089 |
+| Half | 1,111 | 1,098 | 1,104 | 1,090 | 1,113 | 1,080 |
+
+The screen retained every original forecast. The network adjustment
+to V4.1 gained 15 of 1,896 recently, with simultaneous weekly 95%
+interval −0.38 to +1.96 percentage points and worse log loss
+(0.674451 vs 0.673818). It lost 12 in the screen and two on the check.
+Added to opportunity it moved 367/584 to 368/584 but lost two in
+the preceding season. Pair residuals cost 18 over both starts. No
+change to the trial. Reproduce via scripts.nhl_opponent_graph on the
+private V4 root and a new output directory.
