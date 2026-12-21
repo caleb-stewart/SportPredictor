@@ -65,3 +65,13 @@ as a safeguard when weekly counts have little variation. Separately
 report changes on the games with full inputs. Check improvement in that
 group too so fallback performance alone cannot qualify the model.
 Early reports are descriptive. Nothing in this review deploys a model.
+
+Install review-opportunity.conf alongside the verifier on the research
+host after staging the committed review under opportunity-review/current.
+It uses the most recent verified backup and an independent read-only
+schedule query. The report and immutable snapshots live in
+research/opportunity/review. The review requires at least 62% among
+full-input forecasts as well as more V4.1 errors fixed than introduced
+on those games. A positive paired interval means its lower bound exceeds
+zero. Inspect the official schedule if games disappear or IDs change.
+The 760-game target is conditional on the announced schedule.
