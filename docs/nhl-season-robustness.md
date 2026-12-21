@@ -35,3 +35,29 @@ report recent seasons through December 20 as before. Provide intervals
 over weekly blocks across ten comparisons and include full-year losses
 against twelve. A season used to construct the experiment cannot serve
 as independent evidence even if fitting respects the date boundary.
+
+## Results
+
+| Correct winners | Screen / 4,533 | Check / 3,936 | Recent / 1,896 | Current / 584 |
+|---|---:|---:|---:|---:|
+| Twelve | 2,744 | 2,393 | 1,107 | 360 |
+| Seven equal | 2,738 | 2,382 | 1,101 | 356 |
+| Seven mean | 2,733 | 2,387 | 1,097 | 354 |
+| Seven worst increase | 2,735 | 2,390 | 1,108 | 360 |
+| Seven regret | 2,729 | 2,392 | 1,096 | 352 |
+| Seven single | 2,726 | 2,396 | 1,089 | 355 |
+| Extended equal | 2,741 | 2,393 | 1,102 | 359 |
+| Extended mean | 2,739 | 2,383 | 1,093 | 355 |
+| Extended worst increase | 2,741 | 2,394 | 1,098 | 357 |
+| Extended regret | 2,730 | 2,388 | 1,101 | 359 |
+| Extended single | 2,726 | 2,396 | 1,092 | 358 |
+
+The screen retained twelve. The extended pool minimizing the worst
+increase in Brier improved that score in all three periods but lost
+nine recent picks. The smaller version gained one recent pick with a
+simultaneous 95% interval of −1.03 to +1.13 percentage points. It lost
+one, two, three, three and five picks in the first five evaluation
+seasons then gained two, zero, one and zero. Keep the existing trials.
+
+Reproduce using python -m scripts.nhl_season_robustness with the private
+V4 root and a fresh destination.
