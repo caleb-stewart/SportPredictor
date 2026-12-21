@@ -75,3 +75,18 @@ full-input forecasts as well as more V4.1 errors fixed than introduced
 on those games. A positive paired interval means its lower bound exceeds
 zero. Inspect the official schedule if games disappear or IDs change.
 The 760-game target is conditional on the announced schedule.
+
+## Reading a backup during a game
+
+The evidence section shows all backed-up picks, graded picks, aligned
+game IDs awaiting a verified final, and IDs no longer aligned with the
+schedule. Orphans remain listed separately. The legacy verified_receipts
+field counts only paired finals. A pick waiting for its result contributes
+neither a win nor a loss. A final with missing evidence counts as a loss.
+The schedule can be newer than the backup. Check the manifest time.
+
+The targets section separates the raw accuracy threshold of 472 wins
+from the minimum 498 wins for the Wilson lower bound on 760 games.
+Neither target alone passes the review. The weekly and paired criteria,
+coverage checks and probability scores above still apply. A required
+fraction above one indicates an unreachable threshold.

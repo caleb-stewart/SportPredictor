@@ -45,3 +45,31 @@ def test_no_early_success_or_fallback_only_success():
     borderline = grade(rows, picks)
     assert borderline["complete"] and borderline["accuracy"]["opportunity"] >= .62
     assert borderline["wilson_low"] < .62 and not borderline["meets_review_criteria"]
+
+
+def test_unfinished_games_separate_from_graded_and_moved_receipts():
+    rows, picks = zip(*(fixture(i) for i in range(5)))
+    for r in rows[1:]:
+        r.update(provider_final=False, verified_stats=False)
+    rows[2].update(scheduled_time_utc="2026-12-21T20:00:00Z")
+    rows[3].update(scheduled_time_utc=None)
+    out = grade(rows[:4], {p["game_id"]:p for p in picks})
+    assert out["evidence"] == dict(backed_up=5, graded=1, awaiting_final=[rows[1]["game_id"]],
+                                   misaligned=[rows[2]["game_id"], rows[3]["game_id"]])
+    assert out["orphaned_picks"] == [rows[4]["game_id"]]
+    assert out["accuracy"]["opportunity"] == 1 and out["finals"] == 1
+    assert out["verified_receipts"] == 1 and not out["missing"]
+    assert out["targets"]["point"]["required"] == 472
+    assert out["targets"]["wilson"]["required"] == 498
+    assert out["targets"]["wilson"]["fraction_of_remaining"] == 497/759
+    assert not out["meets_review_criteria"]
+
+
+def test_point_possible_while_wilson_out_of_reach():
+    from scripts.nhl_opportunity_review import progress, wilson_lower
+
+    assert wilson_lower(497, 760) < .62 <= wilson_lower(498, 760)
+    targets = progress(470, 755)
+    assert targets["point"]["possible"] and not targets["wilson"]["possible"]
+    assert targets["point"]["fraction_of_remaining"] == .4
+    assert progress(498, 760)["wilson"]["fraction_of_remaining"] is None

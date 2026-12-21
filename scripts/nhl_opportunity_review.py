@@ -22,6 +22,20 @@ def wilson_lower(wins, n):
     return (p + z*z/(2*n) - z*math.sqrt((p*(1-p)+z*z/(4*n))/n))/(1+z*z/n)
 
 
+def progress(wins, finals):
+    total = len(EXPECTED)
+    point = math.ceil(62*total/100)
+    conservative = next(k for k in range(point, total+1) if wilson_lower(k, total) >= .62)
+    remaining = total-finals
+
+    def target(required):
+        needed = max(0, required-wins)
+        return dict(required=required, still_needed=needed, possible=needed <= remaining,
+                    fraction_of_remaining=needed/remaining if remaining else None)
+
+    return dict(point=target(point), wilson=target(conservative))
+
+
 def intervals(weekly):
     if len(weekly) < 8:
         return None
@@ -40,6 +54,7 @@ def intervals(weekly):
 
 def grade(rows, picks):
     seen, pending, missing, fallback, invalid = set(), [], [], [], []
+    awaiting, displaced = [], []
     wins = dict.fromkeys(RULE.methods, 0)
     brier = dict.fromkeys(RULE.methods, 0.)
     weekly = {}
@@ -51,7 +66,15 @@ def grade(rows, picks):
         if game["league_id"] != 4 or gid not in EXPECTED or gid in seen:
             raise ValueError("Unexpected or duplicate NHL fixture")
         seen.add(gid)
+        pick = picks.get(gid)
+        if pick and (not game["scheduled_time_utc"] or not aligned(pick, game)):
+            displaced.append(gid)
+            pick = None
+        if pick and (pick["trial"] != RULE.name or pick["weights"] != RULE.weights):
+            raise ValueError("Wrong model")
         if not confirmed(game):
+            if pick:
+                awaiting.append(gid)
             if game["provider_final"] or game["provider_pending_final"]:
                 pending.append(gid)
             continue
@@ -59,12 +82,9 @@ def grade(rows, picks):
         week = dt.date.fromisoformat(game["game_date"]).isocalendar()[:2]
         group = weekly.setdefault(week, [0, 0, 0])
         group[0] += 1
-        pick = picks.get(gid)
-        if not pick or not game["scheduled_time_utc"] or not aligned(pick, game):
+        if not pick:
             missing.append(gid)
             continue
-        if pick["trial"] != RULE.name or pick["weights"] != RULE.weights:
-            raise ValueError("Wrong model")
         won = game["home_goal_count"] > game["away_goal_count"]
         for k in RULE.methods:
             p = pick[k]
@@ -92,13 +112,16 @@ def grade(rows, picks):
     passed = bool(complete and ci and ci["accuracy"][0] >= .62 and lower >= .62
                   and ci["gain"][0] > 0 and brier["opportunity"] <= brier["baseline"]
                   and fixed > lost and 100*full_correct >= 62*full)
-    return dict(expected=len(EXPECTED), scheduled=len(seen), finals=finals, remaining=len(EXPECTED)-finals,
+    targets = progress(wins["opportunity"], finals)
+    evidence = dict(backed_up=len(picks), graded=paired, awaiting_final=sorted(awaiting),
+                    misaligned=sorted(displaced))
+    return dict(evidence=evidence, targets=targets, expected=len(EXPECTED), scheduled=len(seen), finals=finals, remaining=len(EXPECTED)-finals,
                 verified_receipts=paired, missing=missing, pending=pending, fallback=fallback, invalid=invalid,
                 orphaned_picks=sorted(set(picks)-seen), wins=wins, weeks=len(weekly), weekly_95=ci, wilson_low=lower,
                 accuracy={k:v/finals for k,v in wins.items()} if finals else {},
                 paired_brier={k:v/paired for k,v in brier.items()} if paired else {},
                 full=dict(games=full, correct=full_correct, fixed=fixed, lost=lost),
-                wins_still_needed=max(0, math.ceil(62*len(EXPECTED)/100)-wins["opportunity"]),
+                wins_still_needed=targets["point"]["still_needed"],
                 complete=complete, meets_review_criteria=passed)
 
 
@@ -132,7 +155,8 @@ def review(root, raw):
         raise ValueError("Archived schedule changed")
     save(dest/(manifest.stem+"-"+digest(json.dumps(report, sort_keys=True).encode())+".json"), report)
     save(dest/"latest.json", report, True)
-    print("NHL opportunity review", result["finals"], "finals", result["full"], "missing", result["missing"])
+    print("NHL opportunity review", result["evidence"], result["finals"], "finals", result["full"],
+          "missing", result["missing"], "targets", result["targets"])
 
 
 if __name__ == "__main__":
