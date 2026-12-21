@@ -45,3 +45,23 @@ The research host backup drop-in verify-opportunity.conf checks packet
 and source hashes and recomputes issued predictions. Disable both
 opportunity timers and remove only this drop-in to retire the trial.
 Preserve the private evidence and the existing trials.
+
+## Reliability review
+
+The [NHL schedule](https://www.nhl.com/news/nhl-releases-2026-27-regular-season-schedule)
+contains 1,344 regular season games. The frozen archive contains the
+first 584 game IDs without gaps. Expect 760 further games, requiring at
+least 472 correct for the point target. Reconcile any change in fixtures
+before drawing a conclusion. Include finals missing a valid receipt as
+errors, including games that lack a scheduled time. Never count a
+fallback as a distinct opportunity model forecast in the coverage report.
+
+At each backup, compare verified receipts against a read-only schedule.
+Store the snapshot, manifest identifier and results privately. Always
+report incomplete coverage. After eight calendar weeks use 10,000
+whole-week resamples and report the central 95% interval and paired
+difference against V4.1. Require the Wilson lower bound to pass too,
+as a safeguard when weekly counts have little variation. Separately
+report changes on the games with full inputs. Check improvement in that
+group too so fallback performance alone cannot qualify the model.
+Early reports are descriptive. Nothing in this review deploys a model.
